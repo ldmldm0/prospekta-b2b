@@ -32,7 +32,8 @@ export function LogoMark({ className = 'h-10 w-10' }) {
  */
 export default function Logo({ size = 'md', showTagline = true, className = '' }) {
   const { t, theme } = usePreferences()
-  const [missing, setMissing] = useState(false)
+  const [missingLight, setMissingLight] = useState(false)
+  const [missingDark, setMissingDark] = useState(false)
   const dims = {
     sm: {
       img: 'h-11 sm:h-12',
@@ -59,17 +60,29 @@ export default function Logo({ size = 'md', showTagline = true, className = '' }
     tag: 'text-[9.5px]',
   }
   const tagline = t('common.tagline')
-  const src = theme === 'dark' && BRAND.logoSrcDark ? BRAND.logoSrcDark : BRAND.logoSrc
+  const alt = `${BRAND.name} — ${tagline}`
+  const imgBaseClass = `${dims.img} w-auto max-w-full shrink-0 object-contain select-none ${className}`
+  const isDark = theme === 'dark'
+  const activeMissing = isDark ? missingDark : missingLight
 
-  if (!missing) {
+  if (!activeMissing) {
     return (
-      <img
-        src={src}
-        alt={`${BRAND.name} — ${tagline}`}
-        className={`${dims.img} w-auto max-w-full shrink-0 object-contain select-none ${className}`}
-        draggable="false"
-        onError={() => setMissing(true)}
-      />
+      <>
+        <img
+          src={BRAND.logoSrc}
+          alt={alt}
+          className={`block dark:hidden ${imgBaseClass}`}
+          draggable="false"
+          onError={() => setMissingLight(true)}
+        />
+        <img
+          src={BRAND.logoSrcDark || BRAND.logoSrc}
+          alt={alt}
+          className={`hidden dark:block ${imgBaseClass}`}
+          draggable="false"
+          onError={() => setMissingDark(true)}
+        />
+      </>
     )
   }
 

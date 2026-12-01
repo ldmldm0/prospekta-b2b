@@ -236,7 +236,7 @@ export const translations = {
       modes: {
         exploratoria: {
           title: 'Búsqueda Exploratoria (IA descubre empresas nuevas)',
-          desc: 'Explora el mercado abierto según sector, tamaño y país para descubrir cuentas nuevas.',
+          desc: 'La IA descubre empresas nuevas explorando el mercado abierto con base en el perfil definido.',
           cta: 'Iniciar Búsqueda Exploratoria',
         },
         especifica: {
@@ -757,7 +757,7 @@ export const translations = {
       modes: {
         exploratoria: {
           title: 'Exploratory Search (AI discovers new companies)',
-          desc: 'Explore the open market by sector, size and country to discover new accounts.',
+          desc: 'The AI discovers new companies by exploring the open market based on your defined profile.',
           cta: 'Start Exploratory Search',
         },
         especifica: {
