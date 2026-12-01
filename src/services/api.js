@@ -524,13 +524,17 @@ export const adminApi = {
     normalizeAdminData(await adminApi.run('consultar_boveda', id_admin, { token_licencia, master_token: token_licencia })),
 }
 
+export const CORREO_WEBHOOK_URL = 'https://b2b-n8n.c4adol.easypanel.host/webhook/correo'
+
 let activeLeadPromise = null
 let lastLeadSignature = ''
 let lastLeadTimestamp = 0
 
 export const leadsApi = {
   /**
-   * POST contacto-leads { nombre, empresa, email, telefono, paquete_interes, mensaje }
+   * 1) POST contacto-leads { nombre, empresa, email, telefono, paquete_interes, mensaje } para guardar en BD (/admin).
+   * 2) POST https://b2b-n8n.c4adol.easypanel.host/webhook/correo en segundo plano (sin bloquear la confirmación visual)
+   *    con { evento: "nuevo_lead", nombre_completo, empresa, email, telefono, plan, mensaje }.
    * Protegido contra envíos múltiples o simultáneos para que jamás se inserten 2 o 3 filas duplicadas.
    */
   submitContact: async ({ nombre, empresa, email, telefono, paquete_interes, mensaje }) => {
@@ -553,10 +557,29 @@ export const leadsApi = {
       return { ok: true, deduplicated: true }
     }
 
+    const emailWebhookPayload = {
+      evento: 'nuevo_lead',
+      nombre_completo: payload.nombre,
+      empresa: payload.empresa,
+      email: payload.email,
+      telefono: payload.telefono,
+      plan: payload.paquete_interes,
+      mensaje: payload.mensaje,
+    }
+
+    // Dispara la notificación al webhook de correo en paralelo sin bloquear ni fallar la confirmación al usuario
+    const notifyCorreoWebhook = () => {
+      const target = WEBHOOKS.CORREO_WEBHOOK || CORREO_WEBHOOK_URL
+      postToN8n(target, emailWebhookPayload).catch(() => {
+        // No bloquear ni interrumpir la experiencia si el webhook de correo tarda o falla
+      })
+    }
+
     activeLeadPromise = callWebhook('CONTACTO_WEBHOOK', payload)
       .then((res) => {
         lastLeadSignature = sig
         lastLeadTimestamp = Date.now()
+        notifyCorreoWebhook()
         return res
       })
       .finally(() => {

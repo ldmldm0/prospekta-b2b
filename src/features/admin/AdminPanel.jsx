@@ -646,6 +646,7 @@ export default function AdminPanel() {
                     key="vault-exp"
                     rows={bovedaExp}
                     exportPrefix="prospekta_boveda_exploratoria"
+                    useProspectExportSchema
                     emptyTitle={t('admin.emptyVaultExp')}
                     emptySubtitle={t('admin.emptyVaultSub')}
                   />
@@ -654,6 +655,7 @@ export default function AdminPanel() {
                     key="vault-esp"
                     rows={bovedaEsp}
                     exportPrefix="prospekta_boveda_especifica"
+                    useProspectExportSchema
                     emptyTitle={t('admin.emptyVaultEsp')}
                     emptySubtitle={t('admin.emptyVaultSub')}
                   />

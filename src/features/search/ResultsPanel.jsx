@@ -100,6 +100,7 @@ export default function ResultsPanel({ historialExploratorio = [], resultadosLis
         onDeleteIds={handleDelete}
         showNewsSoon
         enableResultFilters
+        useProspectExportSchema
         onFilterCountChange={setFilterStats}
         emptyTitle={t('search.results.emptyTitle')}
         emptySubtitle={tab === 'exploratoria' ? t('search.results.emptyExploratoria') : t('search.results.emptyEspecifica')}

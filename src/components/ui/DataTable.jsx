@@ -3,14 +3,15 @@ import { ChevronLeft, ChevronRight, Download, ExternalLink, FileSpreadsheet, Loa
 import Modal from './Modal'
 import { usePreferences } from '../../context/PreferencesContext'
 import { useToast } from './Toast'
-import { downloadCSV, downloadExcel } from '../../utils/export'
+import { buildProspectExportData, downloadCSV, downloadExcel, sanitizeExportValue } from '../../utils/export'
 import { deriveColumns, formatPlainValue, getRowId, isEmailKey, isPhoneKey, isUrlValue, toHref } from '../../utils/tableColumns'
 
 const DATE_KEYS = ['fecha_creacion', 'created_at', 'fecha', 'fecha_registro', 'timestamp']
 const INDUSTRY_KEYS = ['industria', 'sector', 'industry']
 const SIZE_KEYS = ['tamano', 'tamaño', 'empleados', 'size']
 const VERIFIER_KEYS = ['verificador', 'estado_email', 'verificacion', 'verification']
-const PRIMARY_BADGE_KEYS = new Set(['empresa', 'nombre_empresa', 'company', 'nombre', 'name', 'contacto'])
+const EXEC_ID_KEYS = ['id_ejecucion', 'ejecucion_id', 'execution_id']
+const PRIMARY_BADGE_KEYS = new Set(['empresa', 'nombre_empresa', 'company', 'nombre', 'nombre_completo', 'name', 'contacto'])
 const LONG_TEXT_COL_RE = /(palabra|keyword|tags|descrip|resumen|summary|nota|mensaje|perfil|actividad|especialidad|bio|detalle|contexto)/i
 
 const pickField = (row, keys) => {
@@ -22,6 +23,17 @@ const pickField = (row, keys) => {
   }
   const foundKey = Object.keys(row).find((rk) => keys.includes(rk.toLowerCase()))
   return foundKey && row[foundKey] != null ? String(row[foundKey]).trim() : ''
+}
+
+const pickExecId = (row) => pickField(row, EXEC_ID_KEYS)
+
+const parseExecTimestamp = (execId) => {
+  if (!execId) return 0
+  const m = String(execId).match(/exec_(?:esp_)?(\d{10,16})/i) || String(execId).match(/(\d{10,16})/)
+  if (!m) return 0
+  const num = Number(m[1])
+  if (!Number.isFinite(num)) return 0
+  return num < 1e12 ? num * 1000 : num
 }
 
 const parseRowDate = (row) => {
@@ -102,6 +114,7 @@ export default function DataTable({
   convertRowLabel = 'Crear cuenta',
   showNewsSoon = false,
   enableResultFilters = false,
+  useProspectExportSchema = false,
   onFilterCountChange,
   emptyTitle,
   emptySubtitle,
@@ -111,7 +124,7 @@ export default function DataTable({
   const toast = useToast()
 
   const [query, setQuery] = useState('')
-  const [dateFilter, setDateFilter] = useState('todos') // 'todos' | 'hoy' | '7dias' | 'rango'
+  const [dateFilter, setDateFilter] = useState('todos') // 'todos' | 'ejecucion_reciente' | 'hoy' | '7dias' | 'rango'
   const [dateFrom, setDateFrom] = useState('')
   const [dateTo, setDateTo] = useState('')
   const [industryFilter, setIndustryFilter] = useState('todas')
@@ -197,20 +210,6 @@ export default function DataTable({
     }
     setIsDraggingUI(false)
   }, [])
-
-const EXEC_ID_KEYS = ['id_ejecucion', 'ejecucion_id', 'execution_id']
-
-const pickExecId = (row) => pickField(row, EXEC_ID_KEYS)
-
-const parseExecTimestamp = (execId) => {
-  if (!execId) return 0
-  const m = String(execId).match(/exec_(?:esp_)?(\d{10,16})/i) || String(execId).match(/(\d{10,16})/)
-  if (!m) return 0
-  const num = Number(m[1])
-  if (!Number.isFinite(num)) return 0
-  // Si viene en segundos (10 dígitos), pasar a ms
-  return num < 1e12 ? num * 1000 : num
-}
 
   const colLabels = useMemo(() => t('table.cols') || {}, [t])
   const columns = useMemo(() => deriveColumns(rows, colLabels, { hideKeys }), [rows, colLabels, hideKeys])
@@ -399,14 +398,27 @@ const parseExecTimestamp = (execId) => {
     const checkedRows = filtered.filter(({ id }) => id !== null && selected.has(id))
     const rowsToExport = checkedRows.length > 0 ? checkedRows : filtered
 
-    const headers = [...columns.map((c) => c.label), ...(showNewsSoon ? [t('search.results.cols.news')] : [])]
-    const data = rowsToExport.map(({ row }) => [
-      ...columns.map((c) => formatPlainValue(row[c.key], locale)),
-      ...(showNewsSoon ? [t('search.results.newsSoon')] : []),
-    ])
+    let headers
+    let data
+    let colHints = null
+
+    if (useProspectExportSchema) {
+      const built = buildProspectExportData(
+        rowsToExport.map(({ row }) => row),
+        locale,
+      )
+      headers = built.headers
+      data = built.data
+      colHints = built.colWidths
+    } else {
+      // Excluir columnas visuales de interfaz ("Noticias / Contexto", "Acciones") y limpiar saltos de línea
+      headers = columns.map((c) => c.label)
+      data = rowsToExport.map(({ row }) => columns.map((c) => sanitizeExportValue(row[c.key], locale)))
+    }
+
     const stamp = new Date().toISOString().slice(0, 10)
     if (kind === 'excel') {
-      downloadExcel(`${exportPrefix}_${stamp}.xls`, headers, data)
+      downloadExcel(`${exportPrefix}_${stamp}.xlsx`, headers, data, 'PROSPEKTA', colHints)
       toast(t('table.toastExcel'))
     } else {
       downloadCSV(`${exportPrefix}_${stamp}.csv`, headers, data)
@@ -480,7 +492,7 @@ const parseExecTimestamp = (execId) => {
   const firstBadgeColKey =
     columns.find((c) => PRIMARY_BADGE_KEYS.has(c.key.toLowerCase()))?.key || columns[0]?.key || null
   const clickableNameColKey =
-    columns.find((c) => ['nombre', 'name', 'contacto'].includes(c.key.toLowerCase()))?.key || firstBadgeColKey
+    columns.find((c) => ['nombre', 'nombre_completo', 'name', 'contacto'].includes(c.key.toLowerCase()))?.key || firstBadgeColKey
   const newBadgeLabel = t('table.newBadge')
   const showActionsColumn = Boolean((selectable && onDeleteIds) || onConvertRow)
 

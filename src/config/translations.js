@@ -43,7 +43,7 @@ export const translations = {
     },
     hero: {
       eyebrow: 'Encuentra · Conecta · Crece',
-      title: 'Encuentra a los tomadores de decisión exactos con Inteligencia Artificial',
+      title: 'Generación de prospectos con segmentación precisa, limpia y verificada con IA. Tres pasos, cero trabajo manual.',
       subPre: 'PROSPEKTA cruza ',
       subBold: '14 áreas funcionales × 6 niveles jerárquicos',
       subPost:
@@ -74,22 +74,22 @@ export const translations = {
       steps: [
         {
           title: 'Filtra por industria, área y cargo',
-          text: 'Define el perfil de empresa, países, industrias, tamaño (de mayor a menor) y selecciona múltiples áreas funcionales y niveles jerárquicos. El sistema genera todas las combinaciones automáticamente.',
+          text: 'Describe el perfil de la empresa, países, industrias, tamaño de la empresa por número de empleados y las áreas funcionales y niveles jerárquicos de tu prospecto ideal.',
           tags: ['14 Áreas × 6 Niveles', '23 países', 'Tamaño de empresa'],
         },
         {
-          title: 'Nuestra IA extrae y verifica correos y teléfonos',
-          text: 'La IA evalúa cada perfil, redacta un resumen ejecutivo de máximo 30 palabras, ubica el LinkedIn y descarta correos genéricos (info@, ventas@) antes de consumir créditos. Cada correo se verifica para asegurar su entrega.',
+          title: 'Selección de prospectos calificados con emails y teléfonos corporativos',
+          text: 'La IA evalúa cada perfil, redacta un resumen ejecutivo de máximo 30 palabras por contacto, entrega teléfonos y correos corporativos verificados, descartando los correos genéricos antes de consumir sus créditos.',
           tags: ['Email directo de la persona', 'Resumen ≤ 30 palabras', 'Verificado 100%'],
         },
         {
-          title: 'Descarga tu base lista para vender',
-          text: 'Recibe tus prospectos sin duplicados, con LinkedIn personal, LinkedIn de la empresa, sitio web y teléfono directo, listos para descargar en CSV o cargar en tu CRM.',
+          title: 'Descarga tu base lista para venderles',
+          text: 'Recibe tus prospectos verificados, depurados y sin duplicados, incluyendo su LinkedIn personal y de la empresa, el sitio web, el teléfono directo y el email corporativo, listos para descargar en CSV o directamente a tu CRM.',
           tags: ['CSV / CRM', 'Bóveda anti-duplicados'],
         },
       ],
       modes: [
-        { title: 'Búsqueda Exploratoria', text: 'La IA descubre empresas nuevas explorando el mercado abierto según sector, tamaño y país.' },
+        { title: 'Búsqueda Exploratoria', text: 'La IA descubre empresas nuevas explorando el mercado abierto con base en el perfil definido.' },
         { title: 'Búsqueda Específica', text: 'Encuentra directivos puntual y estrictamente dentro de las empresas de tu propia lista.' },
       ],
     },
@@ -97,7 +97,7 @@ export const translations = {
       eyebrow: 'Paquetes de créditos',
       title: 'Paga solo por contactos que sirven',
       creditRule: '1 crédito = 1 contacto nominativo verificado',
-      subtitle: 'Los correos genéricos se descartan antes de consumir créditos.',
+      subtitle: 'Los correos de dominios personales (Gmail, hotmail, etc.) se descartan antes de consumir tus créditos.',
       recommended: 'Más Popular',
       cta: 'Solicitar Cotización / Acceso',
       customPre: '¿Necesitas un volumen distinto?',
@@ -105,8 +105,8 @@ export const translations = {
     },
     contact: {
       eyebrow: 'Contactar',
-      title: 'Solicita tu acceso a PROSPEKTA',
-      subtitle: 'Cuéntanos sobre tu empresa y el plan que te interesa. Te respondemos en menos de un día hábil.',
+      title: 'Contáctanos para crecer y acelerar tus Ventas',
+      subtitle: 'Cuéntanos sobre tu empresa para ayudarte a definir el plan ideal para tus necesidades.',
       name: 'Nombre completo',
       namePh: 'Ana María Gómez',
       company: 'Empresa',
@@ -133,7 +133,7 @@ export const translations = {
       sendAnother: 'Enviar otra solicitud',
       panelEyebrow: 'Hablemos',
       panelTitle: 'Un asesor te mostrará PROSPEKTA con tu propio mercado objetivo.',
-      panelBullets: ['Demo guiada con tu industria y países', 'Recomendación del paquete ideal', 'Activación de tu cuenta en menos de 24 h'],
+      panelBullets: ['Demo guiada con tu industria y países', 'Recomendación del paquete ideal'],
       soon: 'Nuestro correo y WhatsApp oficiales estarán disponibles muy pronto. Mientras tanto, déjanos tus datos y te contactamos.',
     },
     footer: {
@@ -565,7 +565,7 @@ export const translations = {
     },
     hero: {
       eyebrow: 'Find · Connect · Grow',
-      title: 'Find the exact decision-makers with Artificial Intelligence',
+      title: 'Lead generation with precise, clean, AI-verified targeting. Three steps, zero manual work.',
       subPre: 'PROSPEKTA crosses ',
       subBold: '14 functional areas × 6 seniority levels',
       subPost:
@@ -596,22 +596,22 @@ export const translations = {
       steps: [
         {
           title: 'Filter by industry, area and role',
-          text: 'Define the company profile, countries, industries and size (largest to smallest), then pick multiple functional areas and seniority levels. The system builds every combination automatically.',
+          text: 'Describe the company profile, countries, industries, company size by number of employees, and the functional areas and seniority levels of your ideal prospect.',
           tags: ['14 Areas × 6 Levels', '23 countries', 'Company size'],
         },
         {
-          title: 'Our AI extracts and verifies emails and phones',
-          text: 'The AI reviews each profile, writes an executive summary of up to 30 words, finds the LinkedIn profile and discards generic emails (info@, sales@) before spending credits. Every email is verified for deliverability.',
+          title: 'Selection of qualified prospects with corporate emails and phones',
+          text: 'The AI reviews each profile, writes an executive summary of up to 30 words per contact, and delivers verified corporate emails and phone numbers while discarding generic emails before consuming your credits.',
           tags: ['Direct personal email', 'Summary ≤ 30 words', '100% Verified'],
         },
         {
-          title: 'Download a database ready to sell',
-          text: 'Get de-duplicated prospects with personal LinkedIn, company LinkedIn, website and direct phone, ready to download as CSV or load into your CRM.',
+          title: 'Download your list ready to sell to them',
+          text: 'Receive verified, clean, de-duplicated prospects including their personal and company LinkedIn, website, direct phone, and corporate email—ready to download in CSV or straight into your CRM.',
           tags: ['CSV / CRM', 'Anti-duplicate vault'],
         },
       ],
       modes: [
-        { title: 'Exploratory Search', text: 'The AI discovers new companies by exploring the open market by sector, size and country.' },
+        { title: 'Exploratory Search', text: 'The AI discovers new companies by exploring the open market based on your defined profile.' },
         { title: 'Specific Search', text: 'Find decision-makers strictly within the companies on your own list.' },
       ],
     },
@@ -619,7 +619,7 @@ export const translations = {
       eyebrow: 'Credit packages',
       title: 'Pay only for contacts that matter',
       creditRule: '1 credit = 1 verified personal contact',
-      subtitle: 'Generic emails are discarded before spending credits.',
+      subtitle: 'Personal email domains (Gmail, Hotmail, etc.) are discarded before consuming your credits.',
       recommended: 'Most Popular',
       cta: 'Request Quote / Access',
       customPre: 'Need a different volume?',
@@ -627,8 +627,8 @@ export const translations = {
     },
     contact: {
       eyebrow: 'Contact',
-      title: 'Request access to PROSPEKTA',
-      subtitle: 'Tell us about your company and the plan you are interested in. We reply within one business day.',
+      title: 'Contact us to grow and accelerate your Sales',
+      subtitle: 'Tell us about your company so we can help you define the ideal plan for your needs.',
       name: 'Full name',
       namePh: 'Jane Smith',
       company: 'Company',
@@ -655,7 +655,7 @@ export const translations = {
       sendAnother: 'Send another request',
       panelEyebrow: "Let's talk",
       panelTitle: 'An advisor will show you PROSPEKTA with your own target market.',
-      panelBullets: ['Guided demo with your industry and countries', 'Recommendation of the right package', 'Account activation in under 24 h'],
+      panelBullets: ['Guided demo with your industry and countries', 'Recommendation of the right package'],
       soon: 'Our official email and WhatsApp will be available very soon. Meanwhile, leave your details and we will contact you.',
     },
     footer: {

@@ -19,6 +19,7 @@ export const WEBHOOKS = {
   OCULTAR_REGISTRO_WEBHOOK: `${N8N_BASE_URL}/ocultar-registro`,
   ADMIN_WEBHOOK: `${N8N_BASE_URL}/admin-gestion`,
   CONTACTO_WEBHOOK: `${N8N_BASE_URL}/contacto-leads`,
+  CORREO_WEBHOOK: `${N8N_BASE_URL}/correo`,
 }
 
 /** Tiempo máximo de espera por petición (ms). */

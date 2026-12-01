@@ -12,8 +12,8 @@ export const BRAND = {
   signature: 'By Fiumi & Levitze',
   developer: 'Luciano DLM',
   developerUrl: 'https://contra.com/juancito_luciano_me_ris_vgm7x1qf/work',
-  logoSrc: `${import.meta.env.BASE_URL}logo-prospekta.png`,
-  logoSrcDark: `${import.meta.env.BASE_URL}logo-prospekta-dark.png`,
+  logoSrc: `${import.meta.env.BASE_URL}logo-prospekta.png?v=2`,
+  logoSrcDark: `${import.meta.env.BASE_URL}logo-prospekta-dark.png?v=2`,
 }
 
 /**

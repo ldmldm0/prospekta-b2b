@@ -92,7 +92,7 @@ export default function Hero() {
       <div className="container-page grid items-center gap-12 lg:grid-cols-12 lg:gap-10">
         <div className="min-w-0 lg:col-span-6 animate-fade-up">
           <p className="eyebrow">{t('hero.eyebrow')}</p>
-          <h1 className="mt-4 text-[2.1rem] font-extrabold leading-[1.08] tracking-[-0.025em] min-[400px]:text-[2.35rem] sm:text-5xl lg:text-[3.6rem]">
+          <h1 className="mt-4 text-[1.75rem] font-extrabold leading-[1.12] tracking-[-0.025em] min-[400px]:text-[2rem] sm:text-4xl lg:text-[2.65rem]">
             {t('hero.title')}
           </h1>
           <p className="mt-6 max-w-xl text-base leading-relaxed text-muted sm:text-lg">

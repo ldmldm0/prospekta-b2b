@@ -42,7 +42,9 @@ export default function CreateUserModal({ open, onClose, onCreate, canAssignSupe
       return
     }
     const leadEmail = String(initialData?.email ?? initialData?.correo ?? '').trim().toLowerCase()
-    const leadName = String(initialData?.nombre ?? initialData?.name ?? initialData?.contacto ?? '').trim()
+    const leadName = String(
+      initialData?.nombre_completo ?? initialData?.nombre ?? initialData?.name ?? initialData?.contacto ?? '',
+    ).trim()
     const key = initialData ? `lead:${leadEmail}:${leadName}:${initialData?.id ?? ''}` : 'manual'
     if (initKeyRef.current === key) return
     initKeyRef.current = key
