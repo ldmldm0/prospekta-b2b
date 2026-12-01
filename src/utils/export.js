@@ -29,7 +29,7 @@ const normalizeKey = (k) =>
     .replace(/^_+|_+$/g, '')
 
 /** Construye un mapa { claveNormalizada: valor } para búsqueda rápida y tolerante a variantes. */
-function buildNormalizedRowMap(row) {
+export function buildNormalizedRowMap(row) {
   const map = new Map()
   if (!row || typeof row !== 'object') return map
   for (const [key, val] of Object.entries(row)) {
@@ -53,80 +53,144 @@ function pickFromMap(map, candidates, locale) {
   return ''
 }
 
+function normalizeVerificationValue(raw) {
+  const clean = String(raw || '').trim()
+  if (!clean) return ''
+  const lower = clean.toLowerCase()
+  if (lower.includes('100') || lower === 'verificado' || lower === 'verified') return 'Verificado 100%'
+  if (lower.includes('corporativo') || lower.includes('valido') || lower.includes('válido') || lower.includes('catch')) {
+    return 'Válido (Corporativo)'
+  }
+  return clean
+}
+
+function pickCompanySocials(map, locale) {
+  const direct = pickFromMap(
+    map,
+    ['redes_sociales_empresa', 'redes_sociales', 'social_links', 'company_socials', 'redes_empresa', 'redes'],
+    locale,
+  )
+  if (direct) return direct
+
+  const socialKeys = [
+    ['linkedin_empresa', 'company_linkedin', 'organization_linkedin', 'linkedin_compania', 'company_linkedin_url'],
+    ['facebook_url', 'facebook', 'facebook_empresa'],
+    ['twitter_url', 'twitter', 'x_url', 'twitter_empresa'],
+    ['instagram_url', 'instagram', 'instagram_empresa'],
+  ]
+  const found = []
+  const seen = new Set()
+  for (const group of socialKeys) {
+    const val = pickFromMap(map, group, locale)
+    if (val && !seen.has(val.toLowerCase())) {
+      seen.add(val.toLowerCase())
+      found.push(val)
+    }
+  }
+  return found.join(' | ')
+}
+
 /**
- * Orden exacto de columnas para exportaciones de Búsqueda Exploratoria y Búsqueda Específica.
- * Excluye columnas visuales de interfaz ("Noticias / Contexto", "Acciones", IDs internos).
+ * Orden exacto y limpio de columnas para las tablas de resultados y exportaciones Excel/CSV
+ * (Búsqueda Exploratoria y Búsqueda Específica).
+ *
+ * Oculta de interfaz y exportación (sin borrar de Postgres):
+ * Industria, Estado correo, Año fundación, Tecnologías, Dirección completa, Financiamiento total y Celular.
+ * Unifica `telefono_fijo` / `celular` en una única columna `Teléfono`.
+ * Excluye de Excel/CSV las columnas visuales ("Noticias / Contexto (Próximamente)" y "Acciones").
  */
 export const PROSPECT_EXPORT_COLUMNS = [
   {
+    key: 'empresa',
     header: 'Empresa',
+    headerEn: 'Company',
+    kind: 'primary',
     minWch: 22,
     maxWch: 36,
     get: (m, l) => pickFromMap(m, ['empresa', 'nombre_empresa', 'company', 'company_name', 'organization', 'organizacion', 'razon_social'], l),
   },
   {
-    header: 'Sitio Web',
+    key: 'sitio_web',
+    header: 'Sitio web',
+    headerEn: 'Website',
+    kind: 'url',
     minWch: 22,
     maxWch: 34,
     get: (m, l) => pickFromMap(m, ['sitio_web', 'dominio_web', 'web', 'website', 'website_url', 'dominio', 'domain', 'url_empresa', 'url'], l),
   },
   {
-    header: 'Nombre Contacto',
-    minWch: 22,
-    maxWch: 32,
-    get: (m, l) => pickFromMap(m, ['nombre_contacto', 'nombre_completo', 'nombre', 'name', 'contacto', 'full_name', 'persona'], l),
+    key: 'descripcion_empresa',
+    header: 'Descripción empresa',
+    headerEn: 'Company description',
+    kind: 'longtext',
+    minWch: 28,
+    maxWch: 52,
+    get: (m, l) =>
+      pickFromMap(
+        m,
+        ['descripcion_empresa', 'descripcion', 'resumen_empresa', 'resumen_ia', 'resumen', 'description', 'short_description', 'seo_description', 'summary', 'company_description', 'acerca_de'],
+        l,
+      ),
   },
   {
+    key: 'cargo',
     header: 'Cargo',
+    headerEn: 'Role',
+    kind: 'text',
     minWch: 22,
     maxWch: 36,
     get: (m, l) => pickFromMap(m, ['cargo', 'title', 'puesto', 'job_title', 'rol_contacto', 'position', 'headline'], l),
   },
   {
+    key: 'email',
     header: 'Email',
+    headerEn: 'Email',
+    kind: 'email',
     minWch: 26,
     maxWch: 38,
     get: (m, l) => pickFromMap(m, ['email', 'correo', 'correo_electronico', 'email_corporativo', 'work_email'], l),
   },
   {
+    key: 'verificacion',
     header: 'Verificación',
-    minWch: 16,
+    headerEn: 'Verification',
+    kind: 'verifier',
+    minWch: 18,
     maxWch: 24,
-    get: (m, l) => pickFromMap(m, ['verificador', 'verificacion', 'estado_email', 'email_status', 'verification', 'verificacion_email'], l),
+    get: (m, l) =>
+      normalizeVerificationValue(
+        pickFromMap(m, ['verificador', 'verificacion', 'verification', 'verificacion_email', 'estado_verificacion'], l),
+      ),
   },
   {
-    header: 'LinkedIn Personal',
+    key: 'linkedin',
+    header: 'LinkedIn',
+    headerEn: 'LinkedIn',
+    kind: 'url',
     minWch: 26,
     maxWch: 42,
     get: (m, l) =>
       pickFromMap(m, ['linkedin_personal', 'linkedin_contacto', 'linkedin', 'linkedin_url', 'perfil_linkedin', 'person_linkedin', 'linkedin_persona'], l),
   },
   {
-    header: 'LinkedIn Empresa',
-    minWch: 26,
-    maxWch: 42,
-    get: (m, l) =>
-      pickFromMap(m, ['linkedin_empresa', 'company_linkedin', 'organization_linkedin', 'linkedin_compania', 'company_linkedin_url'], l),
-  },
-  {
-    header: 'Industria',
-    minWch: 20,
-    maxWch: 34,
-    get: (m, l) => pickFromMap(m, ['industria', 'sector', 'industry', 'rubro', 'vertical'], l),
-  },
-  {
-    header: 'Tamaño Empresa',
-    minWch: 16,
-    maxWch: 24,
+    key: 'tamano',
+    header: 'Tamaño',
+    headerEn: 'Size',
+    kind: 'text',
+    minWch: 14,
+    maxWch: 22,
     get: (m, l) =>
       pickFromMap(
         m,
-        ['tamano_empresa', 'tamano', 'empleados', 'num_empleados', 'numero_empleados', 'company_size', 'size', 'estimated_num_employees', 'headcount'],
+        ['tamano', 'tamano_empresa', 'empleados', 'num_empleados', 'numero_empleados', 'company_size', 'size', 'estimated_num_employees', 'headcount'],
         l,
       ),
   },
   {
+    key: 'ubicacion',
     header: 'Ubicación',
+    headerEn: 'Location',
+    kind: 'text',
     minWch: 20,
     maxWch: 34,
     get: (m, l) => {
@@ -139,32 +203,40 @@ export const PROSPECT_EXPORT_COLUMNS = [
     },
   },
   {
-    header: 'Dirección',
+    key: 'nombre_contacto',
+    header: 'Nombre contacto',
+    headerEn: 'Contact name',
+    kind: 'text',
     minWch: 22,
-    maxWch: 40,
-    get: (m, l) => pickFromMap(m, ['direccion', 'direccion_empresa', 'address', 'street_address', 'raw_address', 'sede', 'domicilio'], l),
+    maxWch: 32,
+    get: (m, l) => pickFromMap(m, ['nombre_contacto', 'nombre_completo', 'nombre', 'name', 'contacto', 'full_name', 'persona'], l),
   },
   {
-    header: 'Teléfono Directo',
+    key: 'telefono',
+    header: 'Teléfono',
+    headerEn: 'Phone',
+    kind: 'phone',
     minWch: 18,
     maxWch: 26,
-    get: (m, l) =>
-      pickFromMap(m, ['telefono_directo', 'tel_directo', 'direct_phone', 'telefono', 'phone', 'telefono_contacto', 'phone_number', 'telefono_principal'], l),
-  },
-  {
-    header: 'Teléfono Empresa / Celular',
-    minWch: 22,
-    maxWch: 28,
     get: (m, l) =>
       pickFromMap(
         m,
         [
-          'telefono_empresa_celular',
+          'telefono_fijo',
+          'telefono_directo',
+          'tel_directo',
+          'direct_phone',
+          'telefono',
+          'phone',
+          'telefono_contacto',
+          'phone_number',
+          'telefono_principal',
           'telefono_empresa',
           'celular',
           'movil',
-          'whatsapp',
           'mobile',
+          'whatsapp',
+          'telefono_empresa_celular',
           'company_phone',
           'corporate_phone',
           'telefono_corporativo',
@@ -176,49 +248,37 @@ export const PROSPECT_EXPORT_COLUMNS = [
       ),
   },
   {
-    header: 'Descripción Empresa',
-    minWch: 28,
-    maxWch: 50,
-    get: (m, l) =>
-      pickFromMap(
-        m,
-        ['descripcion_empresa', 'descripcion', 'resumen_empresa', 'resumen_ia', 'resumen', 'description', 'short_description', 'seo_description', 'summary', 'company_description', 'acerca_de'],
-        l,
-      ),
-  },
-  {
-    header: 'Palabras Clave',
-    minWch: 24,
-    maxWch: 46,
-    get: (m, l) => pickFromMap(m, ['palabras_clave', 'palabras_claves', 'keywords', 'tags', 'etiquetas', 'servicios', 'especialidades'], l),
-  },
-  {
-    header: 'Tecnologías',
-    minWch: 22,
-    maxWch: 44,
-    get: (m, l) => pickFromMap(m, ['tecnologias', 'tecnologia', 'technologies', 'tech_stack', 'stack_tecnologico', 'herramientas'], l),
-  },
-  {
-    header: 'Año Fundación',
-    minWch: 14,
-    maxWch: 18,
-    get: (m, l) => pickFromMap(m, ['anio_fundacion', 'ano_fundacion', 'founded_year', 'fundacion', 'year_founded', 'fecha_fundacion'], l),
-  },
-  {
-    header: 'Ingresos Anuales',
+    key: 'ingresos_anuales',
+    header: 'Ingresos anuales',
+    headerEn: 'Annual revenue',
+    kind: 'text',
     minWch: 18,
     maxWch: 26,
     get: (m, l) => pickFromMap(m, ['ingresos_anuales', 'ingresos', 'annual_revenue', 'annual_revenue_printed', 'revenue', 'facturacion', 'facturacion_anual'], l),
   },
   {
-    header: 'Financiamiento Total',
-    minWch: 18,
-    maxWch: 26,
-    get: (m, l) =>
-      pickFromMap(m, ['financiamiento_total', 'financiamiento', 'total_funding', 'total_funding_printed', 'funding', 'inversion_total', 'capital_levantado'], l),
+    key: 'redes_sociales_empresa',
+    header: 'Redes sociales empresa',
+    headerEn: 'Company social media',
+    kind: 'social_urls',
+    minWch: 26,
+    maxWch: 46,
+    get: (m, l) => pickCompanySocials(m, l),
   },
   {
+    key: 'palabras_clave',
+    header: 'Palabras clave',
+    headerEn: 'Keywords',
+    kind: 'longtext',
+    minWch: 24,
+    maxWch: 46,
+    get: (m, l) => pickFromMap(m, ['palabras_clave', 'palabras_claves', 'keywords', 'tags', 'etiquetas', 'servicios', 'especialidades'], l),
+  },
+  {
+    key: 'fecha',
     header: 'Fecha',
+    headerEn: 'Date',
+    kind: 'text',
     minWch: 14,
     maxWch: 22,
     get: (m, l) => pickFromMap(m, ['fecha', 'fecha_creacion', 'created_at', 'fecha_registro', 'fecha_busqueda', 'timestamp'], l),

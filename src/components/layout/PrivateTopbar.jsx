@@ -291,9 +291,7 @@ export default function PrivateTopbar({ sections = [], active, onChange }) {
                             </div>
                           )}
                           <p className="mt-1 pl-4 text-[11px] leading-relaxed text-muted">
-                            {isExp
-                              ? 'Procesando y verificando contactos. Se actualizará automáticamente al finalizar.'
-                              : 'Analizando empresas cargadas. Se actualizará automáticamente al finalizar.'}
+                            {t('search.processingBanner')}
                           </p>
                         </div>
                       )

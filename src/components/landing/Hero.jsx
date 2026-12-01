@@ -52,14 +52,16 @@ function ProductPreview() {
                   </span>
                 </div>
                 <p className="truncate text-xs text-muted">
-                  {l.cargo} · {l.empresa}
+                  {l.cargo} - {l.empresa}
                 </p>
                 <p className="mt-1 flex items-center gap-3 font-mono text-[11px] text-ink-soft">
                   <span className="truncate">{l.email}</span>
-                  <span className="hidden items-center gap-1 text-muted sm:inline-flex">
-                    <MapPin className="h-3 w-3" />
-                    {l.ubicacion.split(',')[0]}
-                  </span>
+                  {l.ubicacion && (
+                    <span className="hidden items-center gap-1 text-muted sm:inline-flex">
+                      <MapPin className="h-3 w-3" />
+                      {l.ubicacion.split(',')[0]}
+                    </span>
+                  )}
                 </p>
               </div>
             </li>

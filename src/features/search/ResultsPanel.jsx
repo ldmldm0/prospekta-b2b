@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Compass, Target } from 'lucide-react'
+import { Compass, Info, RefreshCw, Target } from 'lucide-react'
 import DataTable from '../../components/ui/DataTable'
 import { useAuth } from '../../context/AuthContext'
 import { usePreferences } from '../../context/PreferencesContext'
@@ -15,7 +15,15 @@ const TAB_TO_TABLE = {
  * Resultados en dos pestañas independientes (Exploratoria / Específica),
  * cada una con buscador interno, exportación CSV/Excel y eliminación (soft delete).
  */
-export default function ResultsPanel({ historialExploratorio = [], resultadosLista = [], tab, onTab, removeRows }) {
+export default function ResultsPanel({
+  historialExploratorio = [],
+  resultadosLista = [],
+  tab,
+  onTab,
+  removeRows,
+  showSyncNotice = false,
+  onRefresh,
+}) {
   const { usuario } = useAuth()
   const { t, lang, locale } = usePreferences()
   const toast = useToast()
@@ -91,6 +99,29 @@ export default function ResultsPanel({ historialExploratorio = [], resultadosLis
           <p className="mt-1 text-xs text-muted">{t('search.results.subtitle')}</p>
         </div>
       </div>
+
+      {showSyncNotice && (
+        <div
+          id="results-sync-banner"
+          className="mx-5 mb-4 flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-line bg-mist/70 px-3.5 py-2.5 text-xs text-muted sm:mx-6"
+          role="status"
+        >
+          <span className="flex items-start gap-2 leading-relaxed">
+            <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-electric" />
+            <span>{t('search.syncPendingBanner')}</span>
+          </span>
+          {onRefresh && (
+            <button
+              type="button"
+              onClick={() => onRefresh()}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1 text-[11px] font-semibold text-electric transition hover:border-electric hover:bg-electric-50 cursor-pointer"
+            >
+              <RefreshCw className="h-3 w-3" />
+              {t('dash.refresh')}
+            </button>
+          )}
+        </div>
+      )}
 
       <DataTable
         key={tab}

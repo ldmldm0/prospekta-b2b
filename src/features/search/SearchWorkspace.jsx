@@ -49,6 +49,7 @@ export default function SearchWorkspace({
   const [stepEsp, setStepEsp] = useState(null)
 
   const [resultsTab, setResultsTab] = useState('exploratoria')
+  const [followUpSyncing, setFollowUpSyncing] = useState(false)
   const followUpTimers = useRef([])
 
   useEffect(
@@ -60,10 +61,14 @@ export default function SearchWorkspace({
 
   const scheduleFollowUpRefresh = () => {
     followUpTimers.current.forEach(clearTimeout)
+    setFollowUpSyncing(true)
     followUpTimers.current = [
       setTimeout(() => refreshData(), 4000),
       setTimeout(() => refreshData(), 15000),
-      setTimeout(() => refreshData(), 35000),
+      setTimeout(() => {
+        refreshData()
+        setFollowUpSyncing(false)
+      }, 35000),
     ]
   }
 
@@ -235,6 +240,51 @@ export default function SearchWorkspace({
   const completionMessage = !anyRunning ? activity?.completionMessage || null : null
   const errorMessage = !anyRunning ? activity?.errorMessage || null : null
 
+  const showSyncNotice = useMemo(() => {
+    if (anyRunning || errorMessage) return false
+    const isCompleted = Boolean(completionMessage || activity?.completionInfo?.isCompleted)
+    if (!isCompleted) return false
+    if (followUpSyncing || activity?.hasIncompleteRecords) return true
+
+    const expectedDelivered = Number(activity?.completionInfo?.entregados ?? 0)
+    if (!Number.isFinite(expectedDelivered) || expectedDelivered <= 0) return false
+
+    const activeList = resultsTab === 'especifica' ? resultadosLista : cappedHistorialExploratorio
+    if (!Array.isArray(activeList) || activeList.length < expectedDelivered) return true
+
+    // Comprobar si la ejecución más reciente (id_ejecucion) aún tiene menos filas que `entregados`
+    let bestExecId = null
+    let bestTs = -1
+    const execCounts = new Map()
+    for (const r of activeList) {
+      const eid = String(r?.id_ejecucion ?? r?.ejecucion_id ?? r?.execution_id ?? '').trim()
+      if (!eid) continue
+      execCounts.set(eid, (execCounts.get(eid) || 0) + 1)
+      const m = eid.match(/exec_(?:esp_)?(\d{10,16})/i) || eid.match(/(\d{10,16})/)
+      const ts = m ? Number(m[1]) : 0
+      if (ts >= bestTs) {
+        bestTs = ts
+        bestExecId = eid
+      }
+    }
+    if (bestExecId) {
+      const latestExecCount = execCounts.get(bestExecId) || 0
+      if (latestExecCount > 0 && latestExecCount < expectedDelivered) return true
+    }
+    return false
+  }, [
+    anyRunning,
+    errorMessage,
+    completionMessage,
+    activity?.completionInfo?.isCompleted,
+    activity?.completionInfo?.entregados,
+    activity?.hasIncompleteRecords,
+    followUpSyncing,
+    resultsTab,
+    resultadosLista,
+    cappedHistorialExploratorio,
+  ])
+
   return (
     <div className="space-y-6">
       {/* Tarjetas superiores con conteos reales independientes y saldo directo de BD */}
@@ -334,6 +384,8 @@ export default function SearchWorkspace({
             liveActivity={activity?.activeActivities?.find((a) => a.type === mode) || activity?.activeActivities?.[0] || null}
             completionMessage={completionMessage}
             errorMessage={errorMessage}
+            showSyncNotice={showSyncNotice}
+            onRefresh={refreshData}
           />
         )}
       </section>
@@ -344,6 +396,8 @@ export default function SearchWorkspace({
         tab={resultsTab}
         onTab={setResultsTab}
         removeRows={removeRows}
+        showSyncNotice={showSyncNotice}
+        onRefresh={refreshData}
       />
     </div>
   )

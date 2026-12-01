@@ -318,7 +318,9 @@ export const translations = {
         '¡Búsqueda completada! Actualizando tus resultados y saldo…',
       ],
       processingBanner:
-        'La IA está buscando y verificando contactos. Este proceso puede tardar varios minutos según el volumen solicitado; los resultados aparecerán automáticamente al finalizar.',
+        'Tu búsqueda está en proceso (tiempo estimado: 1 a 5 minutos). Te enviaremos una notificación a tu correo electrónico en cuanto finalice.',
+      syncPendingBanner:
+        'Si aún no ves el total de tus prospectos en la tabla, actualiza en unos minutos mientras terminan de sincronizarse.',
       results: {
         title: 'Resultados',
         tabExploratoria: 'Resultados: Búsqueda Exploratoria',
@@ -465,7 +467,14 @@ export const translations = {
         company: 'Empresa',
         role: 'Jerarquía / Rol',
         credits: 'Saldo créditos',
+        lastRecharge: 'Última recarga / Alta',
+        nextRenewal: 'Próxima renovación (+30 días)',
         status: 'Estado',
+      },
+      renewalStatus: {
+        ok: 'Al día',
+        soon: 'Vence pronto',
+        expired: 'Vencido',
       },
       roles: {
         superadmin: 'Superadmin (Maestro)',
@@ -478,6 +487,11 @@ export const translations = {
       editUserTitle: 'Editar datos del cliente',
       editUserSaveBtn: 'Guardar cambios',
       editCredits: 'Créditos',
+      renewMonthBtn: 'Renovar mes',
+      renewModalTitle: 'Renovar mes',
+      renewModalHint: 'Suma créditos y reinicia automáticamente el ciclo mensual (+30 días) a partir de hoy.',
+      renewSaveBtn: 'Confirmar renovación',
+      toastRenewed: 'Mes renovado: saldo actualizado y ciclo de 30 días reiniciado.',
       activate: 'Activar',
       suspend: 'Suspender',
       deleteUserBtn: 'Eliminar',
@@ -839,7 +853,9 @@ export const translations = {
         'Search complete! Refreshing your results and balance…',
       ],
       processingBanner:
-        'The AI is searching and verifying contacts. This process may take several minutes depending on the requested volume; results will appear automatically once finished.',
+        'Your search is in progress (estimated time: 1 to 5 minutes). We will send an email notification as soon as it finishes.',
+      syncPendingBanner:
+        'If you do not yet see all your prospects in the table, refresh in a few minutes while they finish syncing.',
       results: {
         title: 'Results',
         tabExploratoria: 'Results: Exploratory Search',
@@ -986,7 +1002,14 @@ export const translations = {
         company: 'Company',
         role: 'Hierarchy / Role',
         credits: 'Credit balance',
+        lastRecharge: 'Last top-up / Created',
+        nextRenewal: 'Next renewal (+30 days)',
         status: 'Status',
+      },
+      renewalStatus: {
+        ok: 'Up to date',
+        soon: 'Expiring soon',
+        expired: 'Expired',
       },
       roles: {
         superadmin: 'Superadmin (Master)',
@@ -999,6 +1022,11 @@ export const translations = {
       editUserTitle: 'Edit client details',
       editUserSaveBtn: 'Save changes',
       editCredits: 'Credits',
+      renewMonthBtn: 'Renew month',
+      renewModalTitle: 'Renew month',
+      renewModalHint: 'Add credits and automatically reset the monthly cycle (+30 days) starting today.',
+      renewSaveBtn: 'Confirm renewal',
+      toastRenewed: 'Month renewed: balance updated and 30-day cycle reset.',
       activate: 'Activate',
       suspend: 'Suspend',
       deleteUserBtn: 'Delete',

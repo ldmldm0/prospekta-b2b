@@ -1,4 +1,4 @@
-import { AlertTriangle, CheckCircle2, Coins, Sparkles } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, Coins, Info, RefreshCw, Sparkles } from 'lucide-react'
 import { usePreferences } from '../../context/PreferencesContext'
 
 /** Barra de progreso y aviso de procesamiento en tiempo real mientras corre la búsqueda. step: 0..3 */
@@ -8,6 +8,8 @@ export default function ExecutionProgress({
   liveActivity = null,
   completionMessage = null,
   errorMessage = null,
+  showSyncNotice = false,
+  onRefresh,
 }) {
   const { t } = usePreferences()
   const steps = t('search.progress')
@@ -90,6 +92,27 @@ export default function ExecutionProgress({
         <div className="mt-3.5 flex items-start gap-2.5 rounded-xl border border-electric/20 bg-surface/80 px-3.5 py-3 text-xs leading-relaxed text-ink-soft">
           <Sparkles className="mt-0.5 h-4 w-4 shrink-0 animate-pulse text-electric" />
           <p>{t('search.processingBanner')}</p>
+        </div>
+      )}
+      {done && showSyncNotice && (
+        <div
+          id="search-sync-notice"
+          className="mt-3.5 flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-line bg-surface/80 px-3.5 py-2.5 text-xs text-muted"
+        >
+          <span className="flex items-start gap-2 leading-relaxed">
+            <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-electric" />
+            <span>{t('search.syncPendingBanner')}</span>
+          </span>
+          {onRefresh && (
+            <button
+              type="button"
+              onClick={() => onRefresh()}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-line bg-mist/60 px-2.5 py-1 text-[11px] font-semibold text-electric transition hover:border-electric hover:bg-electric-50 cursor-pointer"
+            >
+              <RefreshCw className="h-3 w-3" />
+              {t('dash.refresh')}
+            </button>
+          )}
         </div>
       )}
     </div>

@@ -508,6 +508,140 @@ export const resultsApi = {
   },
 }
 
+export const CORREO_WEBHOOK_URL = 'https://b2b-n8n.c4adol.easypanel.host/webhook/correo'
+
+const EMAIL_VALID_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+let cachedActiveAdminEmails = []
+
+/**
+ * Extrae los correos únicos en minúsculas de usuarios activos cuyo rol sea Administrador (`admin` / `Administrador`).
+ */
+export function extractActiveAdminEmails(source) {
+  if (!source) return []
+  const result = []
+  const seen = new Set()
+  const addEmail = (raw) => {
+    const clean = String(raw ?? '').trim().toLowerCase()
+    if (clean && EMAIL_VALID_RE.test(clean) && !seen.has(clean)) {
+      seen.add(clean)
+      result.push(clean)
+    }
+  }
+
+  if (Array.isArray(source?.admins)) {
+    for (const item of source.admins) {
+      if (typeof item === 'string') addEmail(item)
+      else if (item && typeof item === 'object') addEmail(item.email ?? item.correo ?? item.id_cliente)
+    }
+  }
+
+  const usersList = Array.isArray(source)
+    ? source
+    : toArray(source?.usuarios ?? source?.prospekta_usuarios ?? source?.data)
+
+  for (const u of usersList) {
+    if (!u || typeof u !== 'object') continue
+    const estado = String(u.estado ?? 'activo').trim().toLowerCase()
+    if (estado === 'suspendido' || estado === 'inactivo' || estado === 'inactive' || estado === 'disabled') {
+      continue
+    }
+    const rol = String(u.rol ?? u.role ?? '').trim().toLowerCase()
+    if (rol === 'admin' || rol === 'administrador') {
+      addEmail(u.email ?? u.correo ?? u.id_cliente)
+    }
+  }
+
+  return result
+}
+
+async function queryAdminWebhookForEmails(accionPayload) {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 7000)
+  try {
+    const res = await postToN8n(WEBHOOKS.ADMIN_WEBHOOK, accionPayload, { signal: controller.signal })
+    if (!res.ok) return []
+    const text = await res.text()
+    if (!text) return []
+    const parsed = unwrap(JSON.parse(text))
+    return extractActiveAdminEmails(parsed)
+  } catch {
+    return []
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/**
+ * Consulta en la base de datos todos los usuarios activos con rol Administrador (`admin` / `Administrador`)
+ * y devuelve sus correos electrónicos en un arreglo deduplicado.
+ */
+export async function fetchActiveAdminEmails(contactoResponse = null) {
+  const fromContacto = extractActiveAdminEmails(contactoResponse)
+  if (fromContacto.length > 0) {
+    cachedActiveAdminEmails = fromContacto
+    return fromContacto
+  }
+
+  const fromListarTodo = await queryAdminWebhookForEmails({ accion: 'listar_todo', id_admin: '' })
+  if (fromListarTodo.length > 0) {
+    cachedActiveAdminEmails = fromListarTodo
+    return fromListarTodo
+  }
+
+  const fromListarAdmins = await queryAdminWebhookForEmails({ accion: 'listar_admins', id_admin: '' })
+  if (fromListarAdmins.length > 0) {
+    cachedActiveAdminEmails = fromListarAdmins
+    return fromListarAdmins
+  }
+
+  return [...cachedActiveAdminEmails]
+}
+
+export const emailApi = {
+  /** Dispara POST JSON a https://b2b-n8n.c4adol.easypanel.host/webhook/correo sin bloquear la UI si tarda o falla. */
+  send(payload) {
+    const target = WEBHOOKS.CORREO_WEBHOOK || CORREO_WEBHOOK_URL
+    return postToN8n(target, payload).catch(() => {
+      // No interrumpir la confirmación visual si el servicio de correo demora o falla
+    })
+  },
+
+  notifyNuevoLead({ nombre_completo, empresa, email, telefono, plan, mensaje, admins = [] }) {
+    return emailApi.send({
+      evento: 'nuevo_lead',
+      nombre_completo: String(nombre_completo ?? '').trim(),
+      empresa: String(empresa ?? '').trim(),
+      email: String(email ?? '').trim().toLowerCase(),
+      telefono: String(telefono ?? '').trim(),
+      plan: String(plan ?? '').trim(),
+      mensaje: String(mensaje ?? '').trim(),
+      admins: Array.isArray(admins) ? admins : [],
+    })
+  },
+
+  notifyCuentaCreada({ nombre_completo, empresa, email, saldo_creditos, rol }) {
+    return emailApi.send({
+      evento: 'cuenta_creada',
+      nombre_completo: String(nombre_completo ?? '').trim(),
+      empresa: String(empresa ?? '').trim(),
+      email: String(email ?? '').trim().toLowerCase(),
+      saldo_creditos: Number(saldo_creditos) || 0,
+      rol: String(rol ?? 'cliente').trim().toLowerCase(),
+    })
+  },
+
+  notifySaldoRecargado({ nombre_completo, empresa, email, creditos_agregados, saldo_total }) {
+    return emailApi.send({
+      evento: 'saldo_recargado',
+      nombre_completo: String(nombre_completo ?? '').trim(),
+      empresa: String(empresa ?? '').trim(),
+      email: String(email ?? '').trim().toLowerCase(),
+      creditos_agregados: Number(creditos_agregados) || 0,
+      saldo_total: Number(saldo_total) || 0,
+    })
+  },
+}
+
 export const adminApi = {
   /** POST admin-gestion { accion, id_admin, ...payload } */
   run: (accion, id_admin, payload = {}) => {
@@ -519,12 +653,15 @@ export const adminApi = {
       ...(payload.id_cliente !== undefined ? { id_cliente: toClientEmailId(payload.id_cliente) } : {}),
     })
   },
-  listarTodo: async (id_admin) => normalizeAdminData(await adminApi.run('listar_todo', id_admin)),
+  listarTodo: async (id_admin) => {
+    const normalized = normalizeAdminData(await adminApi.run('listar_todo', id_admin))
+    const activeAdmins = extractActiveAdminEmails(normalized)
+    if (activeAdmins.length > 0) cachedActiveAdminEmails = activeAdmins
+    return normalized
+  },
   consultarBoveda: async (id_admin, token_licencia) =>
     normalizeAdminData(await adminApi.run('consultar_boveda', id_admin, { token_licencia, master_token: token_licencia })),
 }
-
-export const CORREO_WEBHOOK_URL = 'https://b2b-n8n.c4adol.easypanel.host/webhook/correo'
 
 let activeLeadPromise = null
 let lastLeadSignature = ''
@@ -533,8 +670,9 @@ let lastLeadTimestamp = 0
 export const leadsApi = {
   /**
    * 1) POST contacto-leads { nombre, empresa, email, telefono, paquete_interes, mensaje } para guardar en BD (/admin).
-   * 2) POST https://b2b-n8n.c4adol.easypanel.host/webhook/correo en segundo plano (sin bloquear la confirmación visual)
-   *    con { evento: "nuevo_lead", nombre_completo, empresa, email, telefono, plan, mensaje }.
+   * 2) Consulta dinámicamente en BD los correos de todos los usuarios activos con rol Administrador (`admin` / `Administrador`)
+   *    y envía POST https://b2b-n8n.c4adol.easypanel.host/webhook/correo con
+   *    { evento: "nuevo_lead", nombre_completo, empresa, email, telefono, plan, mensaje, admins }.
    * Protegido contra envíos múltiples o simultáneos para que jamás se inserten 2 o 3 filas duplicadas.
    */
   submitContact: async ({ nombre, empresa, email, telefono, paquete_interes, mensaje }) => {
@@ -557,29 +695,30 @@ export const leadsApi = {
       return { ok: true, deduplicated: true }
     }
 
-    const emailWebhookPayload = {
-      evento: 'nuevo_lead',
-      nombre_completo: payload.nombre,
-      empresa: payload.empresa,
-      email: payload.email,
-      telefono: payload.telefono,
-      plan: payload.paquete_interes,
-      mensaje: payload.mensaje,
-    }
-
-    // Dispara la notificación al webhook de correo en paralelo sin bloquear ni fallar la confirmación al usuario
-    const notifyCorreoWebhook = () => {
-      const target = WEBHOOKS.CORREO_WEBHOOK || CORREO_WEBHOOK_URL
-      postToN8n(target, emailWebhookPayload).catch(() => {
-        // No bloquear ni interrumpir la experiencia si el webhook de correo tarda o falla
-      })
+    // Dispara la consulta de administradores activos y la notificación al webhook de correo en segundo plano
+    const notifyCorreoWebhook = (contactoRes) => {
+      fetchActiveAdminEmails(contactoRes)
+        .then((admins) =>
+          emailApi.notifyNuevoLead({
+            nombre_completo: payload.nombre,
+            empresa: payload.empresa,
+            email: payload.email,
+            telefono: payload.telefono,
+            plan: payload.paquete_interes,
+            mensaje: payload.mensaje,
+            admins,
+          }),
+        )
+        .catch(() => {
+          // No bloquear ni interrumpir la experiencia si el webhook de correo tarda o falla
+        })
     }
 
     activeLeadPromise = callWebhook('CONTACTO_WEBHOOK', payload)
       .then((res) => {
         lastLeadSignature = sig
         lastLeadTimestamp = Date.now()
-        notifyCorreoWebhook()
+        notifyCorreoWebhook(res)
         return res
       })
       .finally(() => {

@@ -1,18 +1,38 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronLeft, ChevronRight, Download, ExternalLink, FileSpreadsheet, Loader2, Newspaper, RotateCcw, Search, SearchX, Trash2, UserPlus, X } from 'lucide-react'
+import { BadgeCheck, ChevronLeft, ChevronRight, Download, ExternalLink, FileSpreadsheet, Loader2, Newspaper, RotateCcw, Search, SearchX, Trash2, UserPlus, X } from 'lucide-react'
 import Modal from './Modal'
 import { usePreferences } from '../../context/PreferencesContext'
 import { useToast } from './Toast'
-import { buildProspectExportData, downloadCSV, downloadExcel, sanitizeExportValue } from '../../utils/export'
+import { buildNormalizedRowMap, buildProspectExportData, downloadCSV, downloadExcel, PROSPECT_EXPORT_COLUMNS, sanitizeExportValue } from '../../utils/export'
 import { deriveColumns, formatPlainValue, getRowId, isEmailKey, isPhoneKey, isUrlValue, toHref } from '../../utils/tableColumns'
 
 const DATE_KEYS = ['fecha_creacion', 'created_at', 'fecha', 'fecha_registro', 'timestamp']
 const INDUSTRY_KEYS = ['industria', 'sector', 'industry']
 const SIZE_KEYS = ['tamano', 'tamaño', 'empleados', 'size']
-const VERIFIER_KEYS = ['verificador', 'estado_email', 'verificacion', 'verification']
+const VERIFIER_KEYS = ['verificador', 'verificacion', 'estado_email', 'verification']
 const EXEC_ID_KEYS = ['id_ejecucion', 'ejecucion_id', 'execution_id']
 const PRIMARY_BADGE_KEYS = new Set(['empresa', 'nombre_empresa', 'company', 'nombre', 'nombre_completo', 'name', 'contacto'])
 const LONG_TEXT_COL_RE = /(palabra|keyword|tags|descrip|resumen|summary|nota|mensaje|perfil|actividad|especialidad|bio|detalle|contexto)/i
+
+const formatSocialLinkLabel = (rawUrl) => {
+  const clean = String(rawUrl || '').trim()
+  const lower = clean.toLowerCase()
+  if (lower.includes('linkedin.com')) return 'LinkedIn'
+  if (lower.includes('facebook.com') || lower.includes('fb.com')) return 'Facebook'
+  if (lower.includes('twitter.com') || lower.includes('x.com/')) return 'X / Twitter'
+  if (lower.includes('instagram.com')) return 'Instagram'
+  if (lower.includes('youtube.com')) return 'YouTube'
+  return clean.replace(/^https?:\/\/(www\.)?/i, '').slice(0, 28)
+}
+
+const extractUrlsFromText = (rawText) => {
+  const parts = String(rawText || '')
+    .split(/[\s,|;·]+/)
+    .map((p) => p.trim())
+    .filter(Boolean)
+  const urls = parts.filter((p) => /^https?:\/\//i.test(p) || /^(www\.)?(linkedin|facebook|twitter|x|instagram|youtube)\.com\//i.test(p))
+  return urls
+}
 
 const pickField = (row, keys) => {
   if (!row || typeof row !== 'object') return ''
@@ -212,7 +232,17 @@ export default function DataTable({
   }, [])
 
   const colLabels = useMemo(() => t('table.cols') || {}, [t])
-  const columns = useMemo(() => deriveColumns(rows, colLabels, { hideKeys }), [rows, colLabels, hideKeys])
+  const columns = useMemo(() => {
+    if (useProspectExportSchema) {
+      return PROSPECT_EXPORT_COLUMNS.map((col) => ({
+        key: col.key,
+        label: lang === 'en' ? col.headerEn : col.header,
+        kind: col.kind,
+        get: col.get,
+      }))
+    }
+    return deriveColumns(rows, colLabels, { hideKeys })
+  }, [useProspectExportSchema, rows, colLabels, hideKeys, lang])
 
   // Valores únicos dinámicos de industria y tamaño presentes en la tabla actual
   const uniqueIndustries = useMemo(() => {
@@ -275,13 +305,14 @@ export default function DataTable({
         const id = getRowId(row)
         return {
           row,
+          normalizedMap: useProspectExportSchema ? buildNormalizedRowMap(row) : null,
           id,
           key: id !== null ? String(id) : `row-${idx}`,
           isToday: isRowCreatedToday(row),
           execId: pickExecId(row),
         }
       }),
-    [rows],
+    [rows, useProspectExportSchema],
   )
 
   const filtered = useMemo(() => {
@@ -291,7 +322,7 @@ export default function DataTable({
     const fromDate = dateFrom ? new Date(`${dateFrom}T00:00:00`) : null
     const toDate = dateTo ? new Date(`${dateTo}T23:59:59.999`) : null
 
-    return indexedRows.filter(({ row, isToday, execId }) => {
+    return indexedRows.filter(({ row, normalizedMap, isToday, execId }) => {
       if (enableResultFilters) {
         if (dateFilter === 'ejecucion_reciente') {
           if (latestExecutionId) {
@@ -331,7 +362,10 @@ export default function DataTable({
       }
 
       if (!q) return true
-      return columns.some((c) => formatPlainValue(row[c.key], locale).toLowerCase().includes(q))
+      return columns.some((c) => {
+        const val = c.get && normalizedMap ? c.get(normalizedMap, locale) : formatPlainValue(row[c.key], locale)
+        return String(val || '').toLowerCase().includes(q)
+      })
     })
   }, [indexedRows, columns, query, locale, enableResultFilters, dateFilter, latestExecutionId, dateFrom, dateTo, industryFilter, sizeFilter, verifierFilter])
 
@@ -727,7 +761,7 @@ export default function DataTable({
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
-                {filtered.map(({ row, id, key, isToday }) => {
+                {filtered.map(({ row, normalizedMap, id, key, isToday }) => {
                   const isSelected = id !== null && selected.has(id)
                   const isRowDeleting = id !== null && deletingIds.has(id)
                   return (
@@ -751,8 +785,8 @@ export default function DataTable({
                       )}
 
                       {columns.map((c) => {
-                        const raw = row[c.key]
-                        const text = formatPlainValue(raw, locale)
+                        const raw = c.get && normalizedMap ? c.get(normalizedMap, locale) : row[c.key]
+                        const text = c.get && normalizedMap ? String(raw || '').trim() : formatPlainValue(raw, locale)
                         const showNewBadge = isToday && c.key === firstBadgeColKey
                         const isClickableNameCell = Boolean(onConvertRow && c.key === clickableNameColKey && text)
                         if (!text) {
@@ -791,7 +825,52 @@ export default function DataTable({
                             </td>
                           )
                         }
-                        if (isUrlValue(c.key, String(raw))) {
+                        if (c.kind === 'verifier') {
+                          const lowerV = text.toLowerCase()
+                          const is100 = lowerV.includes('100') || lowerV === 'verificado'
+                          const isCorp = lowerV.includes('corporativo') || lowerV.includes('válido') || lowerV.includes('valido')
+                          return (
+                            <td key={c.key} className="whitespace-nowrap px-4 py-3.5 align-top">
+                              <span
+                                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-semibold ${
+                                  is100
+                                    ? 'border border-emerald-500/25 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300'
+                                    : isCorp
+                                      ? 'border border-electric/25 bg-electric-50 text-electric'
+                                      : 'bg-mist text-ink-soft'
+                                }`}
+                              >
+                                {(is100 || isCorp) && <BadgeCheck className="h-3 w-3 shrink-0" />}
+                                <span>{text}</span>
+                              </span>
+                            </td>
+                          )
+                        }
+                        if (c.kind === 'social_urls') {
+                          const urls = extractUrlsFromText(text)
+                          if (urls.length > 0) {
+                            return (
+                              <td key={c.key} className="max-w-[240px] px-4 py-3.5 align-top">
+                                <div className="flex flex-wrap gap-1.5">
+                                  {urls.map((u) => (
+                                    <a
+                                      key={u}
+                                      href={toHref(u)}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      title={u}
+                                      className="inline-flex items-center gap-1 rounded-md border border-electric/20 bg-electric-50/70 px-2 py-0.5 text-[11px] font-medium text-electric hover:bg-electric hover:text-white transition-colors"
+                                    >
+                                      <span className="truncate max-w-[140px]">{formatSocialLinkLabel(u)}</span>
+                                      <ExternalLink className="h-2.5 w-2.5 shrink-0" />
+                                    </a>
+                                  ))}
+                                </div>
+                              </td>
+                            )
+                          }
+                        }
+                        if (c.kind === 'url' || isUrlValue(c.key, String(raw))) {
                           return (
                             <td key={c.key} className="max-w-[220px] px-4 py-3.5 align-top">
                               <a
@@ -806,14 +885,14 @@ export default function DataTable({
                             </td>
                           )
                         }
-                        if (isEmailKey(c.key)) {
+                        if (c.kind === 'email' || isEmailKey(c.key)) {
                           return (
                             <td key={c.key} className="whitespace-nowrap px-4 py-3.5 align-top font-mono text-[11px] text-ink">
                               {text}
                             </td>
                           )
                         }
-                        if (isPhoneKey(c.key)) {
+                        if (c.kind === 'phone' || isPhoneKey(c.key)) {
                           return (
                             <td key={c.key} className="whitespace-nowrap px-4 py-3.5 align-top font-mono text-[11px] text-ink-soft">
                               {text}

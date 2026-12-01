@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   AlertTriangle,
   Archive,
+  CalendarClock,
   Coins,
   Compass,
   Database,
@@ -30,12 +31,103 @@ import Modal from '../../components/ui/Modal'
 import { isAdminPanelUser, isSuperAdminUser, useAuth } from '../../context/AuthContext'
 import { usePreferences } from '../../context/PreferencesContext'
 import { useToast } from '../../components/ui/Toast'
-import { adminApi } from '../../services/api'
+import { adminApi, emailApi } from '../../services/api'
 import CreateUserModal from './CreateUserModal'
 import EditUserModal from './EditUserModal'
 import CreditsModal from './CreditsModal'
 
 const isSuspended = (u) => String(u?.estado || 'activo').toLowerCase() === 'suspendido'
+
+const RENEWAL_STORAGE_KEY = 'prospekta.admin.renewals.v1'
+const DAY_MS = 24 * 60 * 60 * 1000
+const CYCLE_DAYS = 30
+
+const readLocalRenewals = () => {
+  try {
+    const raw = localStorage.getItem(RENEWAL_STORAGE_KEY)
+    if (!raw) return {}
+    const parsed = JSON.parse(raw)
+    return parsed && typeof parsed === 'object' ? parsed : {}
+  } catch {
+    return {}
+  }
+}
+
+const persistLocalRenewals = (map) => {
+  try {
+    localStorage.setItem(RENEWAL_STORAGE_KEY, JSON.stringify(map))
+  } catch {
+    // Entornos sin acceso a localStorage
+  }
+}
+
+const parseValidDate = (val) => {
+  if (!val) return null
+  const d = val instanceof Date ? val : new Date(val)
+  return Number.isNaN(d.getTime()) ? null : d
+}
+
+/**
+ * Obtiene la fecha más reciente de última recarga o alta del usuario combinando
+ * campos de Postgres (`fecha_ultima_recarga`, `ultima_recarga`, `fecha_creacion`, `created_at`, etc.)
+ * y la marca local guardada cuando el administrador recarga o renueva mes.
+ */
+const resolveUserLastRechargeDate = (u, localRenewals = {}) => {
+  if (!u || typeof u !== 'object') return null
+  const emailKey = String(u.email || u.id_cliente || '').trim().toLowerCase()
+  const candidates = [
+    u.fecha_ultima_recarga,
+    u.ultima_recarga,
+    u.fecha_renovacion,
+    u.last_recharge_at,
+    u.fecha_recarga,
+    u.updated_at,
+    u.fecha_creacion,
+    u.created_at,
+    u.fecha_alta,
+    u.fecha,
+    emailKey ? localRenewals[emailKey] : null,
+  ]
+
+  // Prioriza la fecha explícita de recarga/renovación más reciente; si no existe, usa la de creación/alta
+  const explicitRecharge = [
+    u.fecha_ultima_recarga,
+    u.ultima_recarga,
+    u.fecha_renovacion,
+    u.last_recharge_at,
+    u.fecha_recarga,
+    emailKey ? localRenewals[emailKey] : null,
+  ]
+    .map(parseValidDate)
+    .filter(Boolean)
+    .sort((a, b) => b.getTime() - a.getTime())
+
+  if (explicitRecharge.length > 0) return explicitRecharge[0]
+
+  const allValid = candidates
+    .map(parseValidDate)
+    .filter(Boolean)
+    .sort((a, b) => b.getTime() - a.getTime())
+  return allValid[0] || null
+}
+
+/**
+ * Calcula el ciclo mensual (+30 días) y el estado visual:
+ * - Al día (verde): faltan > 5 días
+ * - Vence pronto (amarillo): faltan ≤ 5 días (0..5)
+ * - Vencido (rojo): ya pasaron 30 días (< 0)
+ */
+const computeRenewalCycle = (baseDate) => {
+  if (!baseDate) return null
+  const nextDate = new Date(baseDate.getTime() + CYCLE_DAYS * DAY_MS)
+  const todayStart = new Date()
+  todayStart.setHours(0, 0, 0, 0)
+  const nextStart = new Date(nextDate)
+  nextStart.setHours(0, 0, 0, 0)
+  const daysLeft = Math.round((nextStart.getTime() - todayStart.getTime()) / DAY_MS)
+  const status = daysLeft < 0 ? 'expired' : daysLeft <= 5 ? 'soon' : 'ok'
+  return { baseDate, nextDate, daysLeft, status }
+}
 
 /** Determina si una cuenta está protegida (superadmin o administrador maestro #1). */
 const isProtectedAccount = (u) => {
@@ -62,14 +154,15 @@ const isAdminRoleAccount = (u) => {
  *   2) Total Prospekta Específica (prospectos específicos asignados a clientes)
  *   3) Acumulado Bodega Exploratoria (prospectos guardados en boveda_general)
  *   4) Acumulado Bodega Específica (prospectos específicos guardados en bodega)
- * - Gestión de usuarios (crear, editar, créditos +/-/=, cambiar_estado y eliminar solo clientes estándar;
- *   bloquea y oculta la acción de eliminar cuando la fila pertenece a otro Administrador)
+ * - Gestión de usuarios (crear, editar, créditos +/-/=, control de renovación mensual +30 días,
+ *   botón rápido "Renovar mes", correos automáticos al crear cuenta / recargar saldo,
+ *   cambiar_estado y eliminar solo clientes estándar)
  * - Leads de contacto
  * - Bóveda Global de Datos ("Bóveda: Exploratoria" y "Bóveda: Específica") exclusiva para superadmin y protegida por Token Maestro de Licencia.
  */
 export default function AdminPanel() {
   const { usuario, isSuperAdmin } = useAuth()
-  const { t, locale } = usePreferences()
+  const { t, lang, locale } = usePreferences()
   const toast = useToast()
   const idAdmin = usuario?.id_cliente
 
@@ -81,6 +174,7 @@ export default function AdminPanel() {
   const [totalProspektaEsp, setTotalProspektaEsp] = useState(0)
   const [acumuladoBodegaExp, setAcumuladoBodegaExp] = useState(0)
   const [acumuladoBodegaEsp, setAcumuladoBodegaEsp] = useState(0)
+  const [localRenewals, setLocalRenewals] = useState(readLocalRenewals)
 
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
@@ -92,7 +186,7 @@ export default function AdminPanel() {
   const [createOpen, setCreateOpen] = useState(false)
   const [createInitialData, setCreateInitialData] = useState(null)
   const [editUser, setEditUser] = useState(null)
-  const [creditsUser, setCreditsUser] = useState(null)
+  const [creditsModal, setCreditsModal] = useState({ user: null, mode: 'credits' })
   const [deleteTargetUser, setDeleteTargetUser] = useState(null)
   const [deletingUser, setDeletingUser] = useState(false)
 
@@ -102,6 +196,16 @@ export default function AdminPanel() {
   const [showToken, setShowToken] = useState(false)
   const [verifyingToken, setVerifyingToken] = useState(false)
   const [tokenError, setTokenError] = useState('')
+
+  const recordRenewalTimestamp = useCallback((email, isoDate) => {
+    const cleanEmail = String(email || '').trim().toLowerCase()
+    if (!cleanEmail) return
+    setLocalRenewals((prev) => {
+      const next = { ...prev, [cleanEmail]: isoDate || new Date().toISOString() }
+      persistLocalRenewals(next)
+      return next
+    })
+  }, [])
 
   // Si el usuario logueado tiene rol superadmin (o en la lista de usuarios su registro es superadmin/protegido), habilitamos las pestañas de Bóveda
   const hasSuperAdminAccess = useMemo(() => {
@@ -151,11 +255,24 @@ export default function AdminPanel() {
 
   const handleCreateUser = useCallback(
     async (payload) => {
-      await adminApi.run('crear_usuario', idAdmin, payload)
+      const nowIso = new Date().toISOString()
+      await adminApi.run('crear_usuario', idAdmin, {
+        ...payload,
+        fecha_ultima_recarga: nowIso,
+      })
+      recordRenewalTimestamp(payload.email || payload.id_cliente, nowIso)
+      // Notificación automática por correo de cuenta creada (no bloqueante)
+      emailApi.notifyCuentaCreada({
+        nombre_completo: payload.nombre,
+        empresa: payload.empresa,
+        email: payload.email || payload.id_cliente,
+        saldo_creditos: payload.saldo_creditos,
+        rol: payload.rol,
+      })
       toast(t('admin.toastCreated'))
       await loadAll({ silent: true })
     },
-    [idAdmin, toast, t, loadAll],
+    [idAdmin, recordRenewalTimestamp, toast, t, loadAll],
   )
 
   const handleEditUser = useCallback(
@@ -169,11 +286,33 @@ export default function AdminPanel() {
 
   const handleUpdateCredits = useCallback(
     async (payload) => {
-      await adminApi.run('actualizar_creditos', idAdmin, payload)
-      toast(t('admin.toastCredits'))
+      const { _isRenew, _creditosAgregados, _targetUser, ...apiPayload } = payload || {}
+      await adminApi.run('actualizar_creditos', idAdmin, apiPayload)
+
+      const targetEmail = String(apiPayload.email || apiPayload.id_cliente || _targetUser?.email || '')
+        .trim()
+        .toLowerCase()
+      const added = Number(_creditosAgregados) || 0
+
+      if (_isRenew || added > 0 || apiPayload.renovar_ciclo) {
+        recordRenewalTimestamp(targetEmail, apiPayload.fecha_ultima_recarga || new Date().toISOString())
+      }
+
+      if (added > 0) {
+        // Notificación automática por correo al cliente cuando se suma o recarga saldo
+        emailApi.notifySaldoRecargado({
+          nombre_completo: _targetUser?.nombre || '',
+          empresa: _targetUser?.empresa || '',
+          email: targetEmail,
+          creditos_agregados: added,
+          saldo_total: apiPayload.saldo_creditos,
+        })
+      }
+
+      toast(_isRenew ? t('admin.toastRenewed') : t('admin.toastCredits'))
       await loadAll({ silent: true })
     },
-    [idAdmin, toast, t, loadAll],
+    [idAdmin, recordRenewalTimestamp, toast, t, loadAll],
   )
 
   const handleToggleEstado = async (u) => {
@@ -269,7 +408,7 @@ export default function AdminPanel() {
     setCreateInitialData(null)
   }, [])
   const closeEditModal = useCallback(() => setEditUser(null), [])
-  const closeCreditsModal = useCallback(() => setCreditsUser(null), [])
+  const closeCreditsModal = useCallback(() => setCreditsModal({ user: null, mode: 'credits' }), [])
 
   if (loading) {
     return (
@@ -425,13 +564,15 @@ export default function AdminPanel() {
               <p className="px-6 py-12 text-center text-xs text-muted">{t('admin.emptyUsers')}</p>
             ) : (
               <div className="table-scroll">
-                <table className="w-full min-w-[820px] border-collapse text-left text-xs">
+                <table className="w-full min-w-[1080px] border-collapse text-left text-xs">
                   <thead>
                     <tr className="border-b border-line bg-mist text-[10px] font-semibold uppercase tracking-wider text-muted">
                       <th className="px-4 py-3.5">{t('admin.cols.user')}</th>
                       <th className="px-4 py-3.5">{t('admin.cols.company')}</th>
                       <th className="px-4 py-3.5">{t('admin.cols.role')}</th>
                       <th className="px-4 py-3.5">{t('admin.cols.credits')}</th>
+                      <th className="whitespace-nowrap px-4 py-3.5">{t('admin.cols.lastRecharge')}</th>
+                      <th className="whitespace-nowrap px-4 py-3.5">{t('admin.cols.nextRenewal')}</th>
                       <th className="px-4 py-3.5">{t('admin.cols.status')}</th>
                       <th className="px-4 py-3.5 text-right">{t('table.actions')}</th>
                     </tr>
@@ -446,6 +587,25 @@ export default function AdminPanel() {
                       const isSelf = String(uid).trim().toLowerCase() === String(idAdmin).trim().toLowerCase()
                       // Un administrador NUNCA puede eliminar a otro administrador (bloqueamos y ocultamos el botón)
                       const canDeleteUser = !isSelf && !isAdminRow
+
+                      const lastRechargeDate = resolveUserLastRechargeDate(u, localRenewals)
+                      const renewal = computeRenewalCycle(lastRechargeDate)
+                      const dateFmt = { year: 'numeric', month: 'short', day: '2-digit' }
+                      const lastRechargeText = lastRechargeDate ? lastRechargeDate.toLocaleDateString(locale, dateFmt) : '—'
+                      const nextRenewalText = renewal ? renewal.nextDate.toLocaleDateString(locale, dateFmt) : '—'
+                      const daysHint = renewal
+                        ? renewal.daysLeft < 0
+                          ? lang === 'en'
+                            ? `${Math.abs(renewal.daysLeft)}d overdue`
+                            : `Hace ${Math.abs(renewal.daysLeft)} d`
+                          : renewal.daysLeft === 0
+                            ? lang === 'en'
+                              ? 'Today'
+                              : 'Hoy'
+                            : lang === 'en'
+                              ? `In ${renewal.daysLeft}d`
+                              : `En ${renewal.daysLeft} d`
+                        : ''
 
                       return (
                         <tr key={uid} className="transition-colors hover:bg-electric-50/40">
@@ -481,6 +641,39 @@ export default function AdminPanel() {
                           <td className="px-4 py-3.5 align-middle font-mono font-bold text-ink">
                             {(Number(u.saldo_creditos) || 0).toLocaleString(locale)}
                           </td>
+                          <td className="whitespace-nowrap px-4 py-3.5 align-middle font-mono text-[11px] text-ink-soft">
+                            {lastRechargeText}
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3.5 align-middle">
+                            {renewal ? (
+                              <div className="flex flex-col items-start gap-1">
+                                <span className="font-mono text-[11px] font-medium text-ink">{nextRenewalText}</span>
+                                <span
+                                  className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                                    renewal.status === 'expired'
+                                      ? 'border border-red-500/25 bg-red-500/10 text-red-500 dark:text-red-300'
+                                      : renewal.status === 'soon'
+                                        ? 'border border-amber-500/30 bg-amber-500/15 text-amber-600 dark:text-amber-300'
+                                        : 'border border-emerald-500/25 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300'
+                                  }`}
+                                >
+                                  <span
+                                    className={`h-1.5 w-1.5 rounded-full ${
+                                      renewal.status === 'expired'
+                                        ? 'bg-red-500'
+                                        : renewal.status === 'soon'
+                                          ? 'bg-amber-500'
+                                          : 'bg-emerald-500'
+                                    }`}
+                                  />
+                                  <span>{t(`admin.renewalStatus.${renewal.status}`)}</span>
+                                  {daysHint && <span className="opacity-75">· {daysHint}</span>}
+                                </span>
+                              </div>
+                            ) : (
+                              <span className="text-muted/60">—</span>
+                            )}
+                          </td>
                           <td className="px-4 py-3.5 align-middle">
                             <span
                               className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[10px] font-semibold ${
@@ -497,6 +690,15 @@ export default function AdminPanel() {
                             <div className="inline-flex items-center gap-1.5">
                               <button
                                 type="button"
+                                onClick={() => setCreditsModal({ user: u, mode: 'renew' })}
+                                className="btn btn-sm h-8 border border-emerald-500/30 bg-emerald-500/10 px-2.5 text-[11px] text-emerald-600 hover:bg-emerald-500/20 dark:text-emerald-300"
+                                title={t('admin.renewModalHint')}
+                              >
+                                <CalendarClock className="h-3.5 w-3.5" />
+                                {t('admin.renewMonthBtn')}
+                              </button>
+                              <button
+                                type="button"
                                 onClick={() => setEditUser(u)}
                                 className="btn btn-ghost btn-sm h-8 px-2.5 text-[11px]"
                                 title={t('admin.editUserBtn')}
@@ -506,7 +708,7 @@ export default function AdminPanel() {
                               </button>
                               <button
                                 type="button"
-                                onClick={() => setCreditsUser(u)}
+                                onClick={() => setCreditsModal({ user: u, mode: 'credits' })}
                                 className="btn btn-ghost btn-sm h-8 px-2.5 text-[11px]"
                               >
                                 <Coins className="h-3.5 w-3.5 text-electric" />
@@ -680,7 +882,13 @@ export default function AdminPanel() {
         canAssignSuperAdmin={hasSuperAdminAccess}
         isTargetProtected={isProtectedAccount(editUser)}
       />
-      <CreditsModal user={creditsUser} onClose={closeCreditsModal} onSave={handleUpdateCredits} />
+      <CreditsModal
+        key={creditsModal.user ? `${creditsModal.user.email || creditsModal.user.id_cliente}-${creditsModal.mode}` : 'credits-closed'}
+        user={creditsModal.user}
+        mode={creditsModal.mode}
+        onClose={closeCreditsModal}
+        onSave={handleUpdateCredits}
+      />
 
       {/* Modal de confirmación para eliminar usuario (solo permitido para clientes estándar, nunca administradores) */}
       <Modal
