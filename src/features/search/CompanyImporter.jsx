@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { Download, FileText, Info, ListPlus, Loader2, Plus, UploadCloud, X } from 'lucide-react'
-import { COMPANY_FILE_ACCEPT, INDUSTRIES } from '../../config/searchOptions'
+import { COMPANY_FILE_ACCEPT } from '../../config/searchOptions'
 import { usePreferences } from '../../context/PreferencesContext'
 import { useToast } from '../../components/ui/Toast'
 import { downloadCompanyTemplate } from '../../utils/export'
@@ -16,7 +16,7 @@ const fmtSize = (b) => (b > 1024 * 1024 ? `${(b / 1024 / 1024).toFixed(1)} MB` :
 
 /**
  * Módulo "Agregue empresas" + tabla persistente "Mis Empresas Cargadas" (Búsqueda Específica).
- * - Individual: nombre_empresa + sitio_web + sector -> se guarda en PostgreSQL vía gestion-empresas.
+ * - Individual: nombre_empresa + sitio_web -> se guarda en PostgreSQL vía gestion-empresas.
  * - Archivo (.csv / .txt / .xlsx / .xls extraído en navegador y guardado en PostgreSQL; .pdf adjuntado).
  * - Lista libre pegada -> se guarda en PostgreSQL.
  */
@@ -35,7 +35,6 @@ export default function CompanyImporter({
   const [text, setText] = useState('')
   const [singleName, setSingleName] = useState('')
   const [singleWeb, setSingleWeb] = useState('')
-  const [singleIndustry, setSingleIndustry] = useState('')
 
   const persistEntries = async (entries) => {
     if (!entries.length) return 0
@@ -51,13 +50,12 @@ export default function CompanyImporter({
     const nombre_empresa = singleName.trim()
     const dominio_web = toDomain(singleWeb)
     if (!nombre_empresa && !dominio_web) return
-    const sector = singleIndustry.trim()
     const entry = {
       nombre_empresa: nombre_empresa || dominio_web.split('.')[0],
       dominio_web,
       sitio_web: dominio_web,
-      industria: sector,
-      sector,
+      industria: '',
+      sector: '',
       pais: '',
       estado: 'pendiente',
     }
@@ -65,7 +63,6 @@ export default function CompanyImporter({
     if (added > 0) {
       setSingleName('')
       setSingleWeb('')
-      setSingleIndustry('')
       toast(t('search.toast.added', { n: added }))
     }
   }
@@ -74,11 +71,11 @@ export default function CompanyImporter({
     for (const file of Array.from(fileList)) {
       if (!ALLOWED.test(file.name) || file.size > MAX_BYTES) continue
       if (TEXT_TYPES.test(file.name)) {
-        const parsed = parseCompanies(await readFileAsText(file), singleIndustry.trim())
+        const parsed = parseCompanies(await readFileAsText(file), '')
         const added = await persistEntries(parsed)
         if (added > 0) toast(t('search.toast.added', { n: added }))
       } else if (EXCEL_TYPES.test(file.name)) {
-        const parsed = parseExcelCompanies(await file.arrayBuffer(), singleIndustry.trim())
+        const parsed = parseExcelCompanies(await file.arrayBuffer(), '')
         const added = await persistEntries(parsed)
         if (added > 0) toast(t('search.toast.added', { n: added }))
       } else {
@@ -96,7 +93,7 @@ export default function CompanyImporter({
   }
 
   const addFromText = async () => {
-    const parsed = parseCompanies(text, singleIndustry.trim())
+    const parsed = parseCompanies(text, '')
     const added = await persistEntries(parsed)
     if (added > 0) {
       setText('')
@@ -136,7 +133,7 @@ export default function CompanyImporter({
             onChange={(e) => setSingleName(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), addSingle())}
             placeholder={t('search.companies.singleNamePh')}
-            className="field sm:col-span-4"
+            className="field sm:col-span-5"
           />
           <input
             type="text"
@@ -145,25 +142,8 @@ export default function CompanyImporter({
             onChange={(e) => setSingleWeb(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), addSingle())}
             placeholder={t('search.companies.singleWebPh')}
-            className="field sm:col-span-3"
+            className="field sm:col-span-5"
           />
-          <input
-            type="text"
-            id="company-single-industry"
-            list="company-industries-datalist"
-            value={singleIndustry}
-            onChange={(e) => setSingleIndustry(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), addSingle())}
-            placeholder={t('search.companies.singleIndustryPh')}
-            className="field sm:col-span-3"
-          />
-          <datalist id="company-industries-datalist">
-            {INDUSTRIES.map((ind) => (
-              <option key={ind.value} value={ind.value}>
-                {ind[lang]}
-              </option>
-            ))}
-          </datalist>
           <button
             type="button"
             id="company-single-add"

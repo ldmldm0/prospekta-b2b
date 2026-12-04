@@ -126,15 +126,15 @@ export function QuantityField({ id, value, onChange }) {
   )
 }
 
-/** Cruce dinámico: 14 áreas × 6 niveles. */
+/** Cruce dinámico: 14 áreas × 6 niveles con separador visual claro entre columnas. */
 export function SegmentationFields({ areas, niveles, onAreas, onNiveles, idPrefix }) {
   const { t } = usePreferences()
   const combos = Math.max(1, areas.length) * Math.max(1, niveles.length)
   const allAreas = areas.length === AREAS.length
 
   return (
-    <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
-      <div className="lg:col-span-7">
+    <div className="grid grid-cols-1 gap-7 lg:grid-cols-12 lg:gap-0">
+      <div className="lg:col-span-7 lg:pr-8">
         <SectionLabel
           aside={
             <button
@@ -150,7 +150,7 @@ export function SegmentationFields({ areas, niveles, onAreas, onNiveles, idPrefi
         </SectionLabel>
         <ChipToggleGroup idPrefix={`${idPrefix}-area`} options={AREAS} value={areas} onChange={onAreas} className="grid grid-cols-1 gap-2 min-[400px]:grid-cols-2 sm:grid-cols-3" />
       </div>
-      <div className="lg:col-span-5">
+      <div className="border-t border-line pt-7 lg:col-span-5 lg:border-t-0 lg:border-l lg:border-line lg:pl-8 lg:pt-0">
         <SectionLabel
           aside={<span className="rounded-full bg-electric-50 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-electric">{t('search.combos', { n: combos })}</span>}
         >

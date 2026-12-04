@@ -41,7 +41,6 @@ export function buildExploratoriaPayload({ usuario, lang, exploratoria }) {
 
 export function buildEspecificaPayload({ usuario, lang, especifica, companies, files }) {
   const id_cliente = toClientEmailId(usuario?.email || usuario?.id_cliente)
-  const cantidad_resultados = quantityRangeLabel(especifica.cantidad)
   return {
     id_cliente,
     email: id_cliente,
@@ -56,13 +55,11 @@ export function buildEspecificaPayload({ usuario, lang, especifica, companies, f
       sitio_web: c.dominio_web || '',
     })),
     archivos: (files || []).map(({ name, type, content }) => ({ name, type, content })),
-    perfil: String(especifica.perfil || '').trim(),
+    perfil: '',
     paises: normalizeCountriesPayload(especifica.paises),
     tamanos: normalizeSizesPayload(especifica.tamanos),
     areas: Array.isArray(especifica.areas) ? [...especifica.areas] : [],
     niveles: Array.isArray(especifica.niveles) ? [...especifica.niveles] : [],
-    cantidad_resultados,
-    cantidad: Number(especifica.cantidad) || 50,
     idioma: lang,
   }
 }

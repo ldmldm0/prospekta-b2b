@@ -597,11 +597,22 @@ export async function fetchActiveAdminEmails(contactoResponse = null) {
   return [...cachedActiveAdminEmails]
 }
 
+const resolvePublicLogoUrl = () => {
+  try {
+    if (typeof window !== 'undefined' && window.location?.origin && /^https?:\/\//i.test(window.location.origin)) {
+      return `${window.location.origin}/logo-prospekta.png?v=4`
+    }
+  } catch {
+    // ignorar
+  }
+  return 'https://b2b-prospekta-web.c4adol.easypanel.host/logo-prospekta.png?v=4'
+}
+
 export const emailApi = {
   /** Dispara POST JSON a https://b2b-n8n.c4adol.easypanel.host/webhook/correo sin bloquear la UI si tarda o falla. */
   send(payload) {
     const target = WEBHOOKS.CORREO_WEBHOOK || CORREO_WEBHOOK_URL
-    return postToN8n(target, payload).catch(() => {
+    return postToN8n(target, { logo_url: resolvePublicLogoUrl(), ...(payload ?? {}) }).catch(() => {
       // No interrumpir la confirmación visual si el servicio de correo demora o falla
     })
   },

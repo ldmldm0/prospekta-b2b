@@ -7,14 +7,13 @@ const PAGE_SIZES = [10, 25, 50, 100]
 /**
  * Tabla persistente y paginada "Mis Empresas Cargadas" (prospekta_empresas_cliente).
  * Capaz de manejar miles de filas con fluidez, buscador por nombre/dominio,
- * filtro por estado (Todas, Pendientes, Procesadas), filtro por industria,
+ * filtro por estado (Todas, Pendientes, Procesadas),
  * selección individual / Seleccionar todo y eliminación en lote.
  */
 export default function LoadedCompaniesTable({ companies = [], onDeleteCompanies, saving = false }) {
   const { t, locale } = usePreferences()
   const [query, setQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState('todas') // todas | pendiente | procesada
-  const [industryFilter, setIndustryFilter] = useState('todas')
   const [pageSize, setPageSize] = useState(25)
   const [page, setPage] = useState(1)
   const [selectedKeys, setSelectedKeys] = useState(() => new Set())
@@ -24,15 +23,6 @@ export default function LoadedCompaniesTable({ companies = [], onDeleteCompanies
     () => (Array.isArray(companies) ? companies.filter((c) => c && c.id !== null && c.id !== undefined && String(c.id).trim() !== '') : []),
     [companies],
   )
-
-  const industries = useMemo(() => {
-    const set = new Set()
-    for (const c of validCompanies) {
-      const sector = c.sector || c.industria
-      if (sector) set.add(sector)
-    }
-    return Array.from(set).sort((a, b) => a.localeCompare(b))
-  }, [validCompanies])
 
   const counts = useMemo(() => {
     let pendientes = 0
@@ -50,7 +40,6 @@ export default function LoadedCompaniesTable({ companies = [], onDeleteCompanies
       const sector = c.sector || c.industria || ''
       const sitio = c.sitio_web || c.dominio_web || ''
       if (statusFilter !== 'todas' && c.estado !== statusFilter) return false
-      if (industryFilter !== 'todas' && sector !== industryFilter) return false
       if (!q) return true
       return (
         (c.nombre_empresa || '').toLowerCase().includes(q) ||
@@ -58,7 +47,7 @@ export default function LoadedCompaniesTable({ companies = [], onDeleteCompanies
         sector.toLowerCase().includes(q)
       )
     })
-  }, [validCompanies, query, statusFilter, industryFilter])
+  }, [validCompanies, query, statusFilter])
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize))
   const safePage = Math.min(page, totalPages)
@@ -160,7 +149,7 @@ export default function LoadedCompaniesTable({ companies = [], onDeleteCompanies
       {/* Barra de filtros y acciones en lote */}
       <div className="flex flex-col gap-2.5 border-b border-line bg-mist/30 px-4 py-3 sm:px-5 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex flex-1 flex-col gap-2 sm:flex-row sm:items-center">
-          <div className="relative flex-1 sm:max-w-xs">
+          <div className="relative flex-1 sm:max-w-sm">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
             <input
               type="search"
@@ -186,23 +175,6 @@ export default function LoadedCompaniesTable({ companies = [], onDeleteCompanies
               </button>
             )}
           </div>
-
-          <select
-            value={industryFilter}
-            onChange={(e) => {
-              setIndustryFilter(e.target.value)
-              setPage(1)
-            }}
-            className="field h-9 py-1 text-xs sm:w-56 cursor-pointer"
-            aria-label={t('search.companies.industryFilter')}
-          >
-            <option value="todas">{t('search.companies.allIndustries')}</option>
-            {industries.map((ind) => (
-              <option key={ind} value={ind}>
-                {ind}
-              </option>
-            ))}
-          </select>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">

@@ -171,10 +171,8 @@ export const createDefaultExploratoria = () => ({
 })
 
 export const createDefaultEspecifica = () => ({
-  perfil: '',
   paises: [ALL_COUNTRIES_VALUE],
   tamanos: [ALL_SIZES_VALUE],
-  cantidad: 50,
   areas: ['Dirección general', 'Comercial / Ventas'],
   niveles: ['Propietario / CEO', 'Gerente / Director'],
 })
