@@ -600,12 +600,12 @@ export async function fetchActiveAdminEmails(contactoResponse = null) {
 const resolvePublicLogoUrl = () => {
   try {
     if (typeof window !== 'undefined' && window.location?.origin && /^https?:\/\//i.test(window.location.origin)) {
-      return `${window.location.origin}/logo-prospekta.png?v=4`
+      return `${window.location.origin}/logo-prospekta-b2b.png`
     }
   } catch {
     // ignorar
   }
-  return 'https://b2b-prospekta-web.c4adol.easypanel.host/logo-prospekta.png?v=4'
+  return 'https://prospektab2b.com/logo-prospekta-b2b.png'
 }
 
 export const emailApi = {

@@ -25,24 +25,24 @@ export function LogoMark({ className = 'h-10 w-10' }) {
 }
 
 /**
- * Logo oficial PROSPEKTA 100% transparente (sin pastilla ni contenedor blanco).
- * - Modo Claro: usa /logo-prospekta.png (tipografía azul marino #021B54 + acentos azul eléctrico).
- * - Modo Oscuro: usa /logo-prospekta-dark.png (tipografía en blanco puro #FFFFFF + lupa, 'A', 'B2B' y eslogan en azul brillante).
+ * Logo oficial PROSPEKTA B2B 100% transparente (sin pastilla ni contenedor blanco).
+ * - Modo Claro: usa /logo-prospekta-b2b.png (tipografía azul marino #021B54 + acentos azul eléctrico).
+ * - Modo Oscuro: usa /logo-prospekta-b2b-dark.png (tipografía en blanco puro #FFFFFF + lupa, 'A' y eslogan en azul brillante).
  * @param {'sm'|'md'|'lg'} size
  */
-export default function Logo({ size = 'md', showTagline = true, className = '' }) {
+export default function Logo({ size = 'md', showTagline = true, forceDark = false, className = '' }) {
   const { t, theme } = usePreferences()
   const [missingLight, setMissingLight] = useState(false)
   const [missingDark, setMissingDark] = useState(false)
   const dims = {
     sm: {
-      img: 'h-11 sm:h-12',
+      img: 'h-10 sm:h-11',
       mark: 'h-9 w-9',
       name: 'text-base',
       tag: 'text-[8.5px]',
     },
     md: {
-      img: 'h-12 sm:h-14',
+      img: 'h-11 sm:h-[52px]',
       mark: 'h-11 w-11',
       name: 'text-xl',
       tag: 'text-[9.5px]',
@@ -54,18 +54,29 @@ export default function Logo({ size = 'md', showTagline = true, className = '' }
       tag: 'text-[11px]',
     },
   }[size] || {
-    img: 'h-12 sm:h-14',
+    img: 'h-11 sm:h-[52px]',
     mark: 'h-11 w-11',
     name: 'text-xl',
     tag: 'text-[9.5px]',
   }
   const tagline = t('common.tagline')
   const alt = `${BRAND.name} — ${tagline}`
-  const imgBaseClass = `${dims.img} w-auto max-w-full shrink-0 object-contain select-none ${className}`
-  const isDark = theme === 'dark'
+  const imgBaseClass = `${dims.img} w-auto max-w-[230px] sm:max-w-none shrink-0 object-contain object-left select-none ${className}`
+  const isDark = forceDark || theme === 'dark'
   const activeMissing = isDark ? missingDark : missingLight
 
   if (!activeMissing) {
+    if (forceDark) {
+      return (
+        <img
+          src={BRAND.logoSrcDark || BRAND.logoSrc}
+          alt={alt}
+          className={`block ${imgBaseClass}`}
+          draggable="false"
+          onError={() => setMissingDark(true)}
+        />
+      )
+    }
     return (
       <>
         <img

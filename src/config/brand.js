@@ -2,19 +2,19 @@
  * PROSPEKTA · Identidad y datos de contacto oficiales.
  *
  * LOGOS OFICIALES TRANSPARENTES (sin recuadro blanco):
- * - Modo Claro: public/logo-prospekta.png
- * - Modo Oscuro: public/logo-prospekta-dark.png
+ * - Modo Claro: public/logo-prospekta-b2b.png
+ * - Modo Oscuro: public/logo-prospekta-b2b-dark.png
  */
 export const BRAND = {
-  name: 'PROSPEKTA',
-  tagline: 'Inteligencia Comercial B2B',
+  name: 'PROSPEKTA B2B',
+  tagline: 'Inteligencia Comercial',
   motto: 'Encuentra · Conecta · Crece',
   signature: 'By Fiumi & Levitze',
   developer: 'Luciano DLM',
   developerUrl: 'https://contra.com/juancito_luciano_me_ris_vgm7x1qf/work',
-  logoSrc: `${import.meta.env.BASE_URL}logo-prospekta.png?v=4`,
-  logoSrcDark: `${import.meta.env.BASE_URL}logo-prospekta-dark.png?v=4`,
-  logoPublicPath: '/logo-prospekta.png?v=4',
+  logoSrc: `${import.meta.env.BASE_URL}logo-prospekta-b2b.png`,
+  logoSrcDark: `${import.meta.env.BASE_URL}logo-prospekta-b2b-dark.png`,
+  logoPublicPath: '/logo-prospekta-b2b.png',
 }
 
 /**
