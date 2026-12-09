@@ -6,10 +6,28 @@ const MAX_POLL_DURATION_MS = 120 * 60 * 1000 // 120 minutos (2 horas)
 const POLL_INTERVAL_MS = 15 * 1000 // 15 segundos
 
 /**
+ * Construye el mensaje claro de finalización para Exploratoria y Específica,
+ * distinguiendo si se encontraron contactos válidos o si terminó sin coincidencias.
+ */
+export function buildCompletionMessage({ entregados = null, pedidos = null } = {}) {
+  const hasEntregados = entregados !== null && entregados !== undefined && Number.isFinite(Number(entregados))
+  const hasPedidos = pedidos !== null && pedidos !== undefined && Number.isFinite(Number(pedidos)) && Number(pedidos) > 0
+  if (!hasEntregados) {
+    return 'Búsqueda finalizada'
+  }
+  const found = Math.max(0, Number(entregados))
+  if (found === 0) {
+    return 'Búsqueda finalizada · No se encontraron coincidencias válidas con los filtros seleccionados (no se descontaron créditos).'
+  }
+  if (hasPedidos && found < Number(pedidos)) {
+    return `Búsqueda finalizada · Se encontraron ${found} de ${Number(pedidos)} contactos que cumplen con tus filtros (solo se descontaron ${found} créditos).`
+  }
+  return `Búsqueda completada · ${found} ${found === 1 ? 'contacto verificado' : 'contactos verificados'}`
+}
+
+/**
  * Parsea `estado_busqueda` con formato `completado:entregados:pedidos` (o `completado`)
- * y construye el mensaje transparente exacto solicitado:
- * - Si entregados >= pedidos: "Búsqueda completada · {entregados} contactos verificados"
- * - Si entregados < pedidos:  "Búsqueda finalizada · Se encontraron {entregados} de {pedidos} contactos que cumplen con tus filtros (solo se descontaron {entregados} créditos)"
+ * y construye el mensaje transparente exacto solicitado.
  */
 export function parseCompletionStatus(estadoStr = '') {
   const clean = String(estadoStr || '').trim().toLowerCase()
@@ -19,15 +37,11 @@ export function parseCompletionStatus(estadoStr = '') {
   if (match) {
     const entregados = Number(match[1])
     const pedidos = Number(match[2])
-    const message =
-      entregados >= pedidos
-        ? `Búsqueda completada · ${entregados} contactos verificados`
-        : `Búsqueda finalizada · Se encontraron ${entregados} de ${pedidos} contactos que cumplen con tus filtros (solo se descontaron ${entregados} créditos)`
     return {
       isCompleted: true,
       entregados,
       pedidos,
-      message,
+      message: buildCompletionMessage({ entregados, pedidos }),
     }
   }
 
@@ -38,7 +52,7 @@ export function parseCompletionStatus(estadoStr = '') {
       isCompleted: true,
       entregados,
       pedidos: entregados,
-      message: `Búsqueda completada · ${entregados} contactos verificados`,
+      message: buildCompletionMessage({ entregados, pedidos: entregados }),
     }
   }
 
@@ -50,7 +64,8 @@ export function parseCompletionStatus(estadoStr = '') {
   }
 }
 
-const SEARCH_ERROR_ALERT_MSG = 'Hubo un problema temporal con la búsqueda. Tus créditos no fueron descontados.'
+export const SEARCH_ERROR_ALERT_MSG =
+  'Hubo un problema al ejecutar la búsqueda. Por favor, inténtalo nuevamente.'
 
 /**
  * Contexto global para rastrear ejecuciones en vivo (Búsqueda Exploratoria / Específica)
@@ -59,6 +74,7 @@ const SEARCH_ERROR_ALERT_MSG = 'Hubo un problema temporal con la búsqueda. Tus 
 export function ActivityProvider({ children }) {
   const [activities, setActivities] = useState([])
   const refreshHandlerRef = useRef(null)
+  const suppressedProcessingRef = useRef(null)
   const [manualRefreshing, setManualRefreshing] = useState(false)
 
   const registerRefreshHandler = useCallback((fn) => {
@@ -89,6 +105,10 @@ export function ActivityProvider({ children }) {
     errorMessage: null,
   })
 
+  const clearError = useCallback(() => {
+    setProcessingState((prev) => (prev.errorMessage ? { ...prev, errorMessage: null } : prev))
+  }, [])
+
   const startActivity = useCallback(
     (type, { baselineCount = 0, baselineCredits = null, baselineIds = [], requestedMeta = null } = {}) => {
       const id = `${type}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
@@ -101,6 +121,9 @@ export function ActivityProvider({ children }) {
         requestedMeta !== null && requestedMeta !== undefined && Number(requestedMeta) > 0
           ? Number(requestedMeta)
           : null
+
+      // Al iniciar una búsqueda nueva, limpiamos cualquier error previo o estado suprimido
+      suppressedProcessingRef.current = null
 
       setActivities((prev) => [
         {
@@ -115,70 +138,114 @@ export function ActivityProvider({ children }) {
           registrosNuevos: 0,
           metaSolicitada: numMeta,
           completionMessage: null,
+          errorMessage: null,
         },
         ...prev.slice(0, 7),
       ])
 
-      if (type === 'exploratoria') {
-        setProcessingState((prev) => ({
-          ...prev,
-          isProcessing: true,
-          processingMeta: prev.processingMeta ?? numMeta,
-          completionInfo: null,
-          errorMessage: null,
-        }))
-      } else {
-        setProcessingState((prev) => ({
-          ...prev,
-          errorMessage: null,
-        }))
-      }
+      setProcessingState((prev) => ({
+        ...prev,
+        isProcessing: true,
+        processingMeta: type === 'exploratoria' ? (numMeta ?? prev.processingMeta ?? null) : null,
+        completionInfo: null,
+        errorMessage: null,
+      }))
       return id
     },
     [],
   )
 
-  const completeActivity = useCallback((id) => {
-    if (!id) return
-    setActivities((prev) =>
-      prev.map((a) => (a.id === id && a.status === 'running' ? { ...a, status: 'completed', finishedAt: Date.now() } : a)),
-    )
-  }, [])
+  const completeActivity = useCallback((id, { message = null, entregados = null, pedidos = null } = {}) => {
+    const finalMessage = message || buildCompletionMessage({ entregados, pedidos })
+    suppressedProcessingRef.current = null
 
-  const failActivity = useCallback((id, errorMessage) => {
+    setProcessingState((prev) => ({
+      ...prev,
+      isProcessing: false,
+      hasIncompleteRecords: false,
+      processingMeta: null,
+      errorMessage: null,
+      completionInfo: {
+        isCompleted: true,
+        entregados: entregados !== null && entregados !== undefined ? Number(entregados) : null,
+        pedidos: pedidos !== null && pedidos !== undefined ? Number(pedidos) : null,
+        message: finalMessage,
+      },
+    }))
+
     if (!id) return
     setActivities((prev) =>
       prev.map((a) =>
         a.id === id && a.status === 'running'
           ? {
               ...a,
-              status: 'error',
+              status: 'completed',
               finishedAt: Date.now(),
-              errorMessage: errorMessage || SEARCH_ERROR_ALERT_MSG,
+              registrosNuevos: entregados !== null && entregados !== undefined ? Number(entregados) : a.registrosNuevos,
+              metaSolicitada: pedidos !== null && pedidos !== undefined ? Number(pedidos) : a.metaSolicitada,
+              completionMessage: finalMessage,
+              errorMessage: null,
             }
           : a,
       ),
     )
   }, [])
 
+  const failActivity = useCallback((id, errorMessage, { suppressStaleEstado = null, type = 'exploratoria' } = {}) => {
+    const cleanMsg = errorMessage || SEARCH_ERROR_ALERT_MSG
+    // Evita que un estado `procesando:...` obsoleto en BD tras un corte reactive el spinner inmediatamente
+    suppressedProcessingRef.current = suppressStaleEstado ? String(suppressStaleEstado).trim().toLowerCase() : '__any_stale__'
+
+    setProcessingState((prev) => ({
+      ...prev,
+      isProcessing: false,
+      hasIncompleteRecords: false,
+      processingMeta: null,
+      completionInfo: null,
+      errorMessage: cleanMsg,
+    }))
+
+    setActivities((prev) => {
+      let matched = false
+      const updated = prev.map((a) => {
+        if ((id && a.id === id) || (!id && a.status === 'running')) {
+          matched = true
+          return {
+            ...a,
+            status: 'error',
+            finishedAt: Date.now(),
+            errorMessage: cleanMsg,
+          }
+        }
+        return a
+      })
+      if (matched) return updated
+      return [
+        {
+          id: id || `${type}-${Date.now()}-err`,
+          type,
+          status: 'error',
+          startedAt: Date.now(),
+          finishedAt: Date.now(),
+          baselineCount: 0,
+          baselineIds: [],
+          baselineCredits: null,
+          registrosNuevos: 0,
+          metaSolicitada: null,
+          completionMessage: null,
+          errorMessage: cleanMsg,
+        },
+        ...updated.slice(0, 7),
+      ]
+    })
+  }, [])
+
   /**
-   * Evalúa un error de búsqueda:
-   * - Solo marca Error y detiene el sondeo cuando el servidor responde explícitamente HTTP 400 (o 500 distinto de 502/504)
-   *   junto a { ok: false }.
-   * - Ante 502, 504, Failed to fetch o AbortError, mantiene el estado activo y el sondeo cada 15s.
+   * Ante cualquier error, corte de red, 502/504 o interrupción (tanto en Exploratoria como en Específica):
+   * detiene inmediatamente el estado de carga y registra el mensaje claro para pantalla y notificaciones.
    */
   const handleSearchError = useCallback(
-    (id, err) => {
-      const status = Number(err?.status || 0)
-      const isProxyTimeout = status === 502 || status === 504
-      const isExplicitServerError =
-        (status === 400 || (status >= 500 && !isProxyTimeout)) && err?.data?.ok === false
-      const isExplicitOkFalse = err?.data?.ok === false && !isProxyTimeout
-
-      if (!isExplicitServerError && !isExplicitOkFalse) {
-        return { keepPolling: true, message: '' }
-      }
-
+    (id, err, { suppressStaleEstado = null, type = 'exploratoria' } = {}) => {
       const exactServerMsg =
         err?.data?.error ||
         err?.data?.mensaje ||
@@ -186,7 +253,7 @@ export function ActivityProvider({ children }) {
         err?.message ||
         SEARCH_ERROR_ALERT_MSG
 
-      failActivity(id, exactServerMsg)
+      failActivity(id, exactServerMsg, { suppressStaleEstado, type })
       return { keepPolling: false, message: exactServerMsg }
     },
     [failActivity],
@@ -194,12 +261,11 @@ export function ActivityProvider({ children }) {
 
   /**
    * Sincroniza `estado_busqueda` y `estado_registro`:
-   * - Si `estado_busqueda === 'error'`, apaga el indicador y muestra la alerta:
-   *   "Hubo un problema temporal con la búsqueda. Tus créditos no fueron descontados."
-   * - Mientras `estado_busqueda` comience con `procesando:` o existan registros del usuario con `estado_registro === 'no_completado_aun'`,
-   *   mantiene encendido el punto verde animado ("Búsqueda en curso · Verificando prospectos...").
+   * - Si `estado_busqueda === 'error'`, apaga el indicador y muestra la alerta clara de error.
+   * - Mientras `estado_busqueda` comience con `procesando:` o existan registros del usuario con `estado_registro === 'no_completado_aun'`
+   *   (y no corresponda a un corte/error recién detectado), mantiene encendido el punto verde animado.
    * - En cuanto `estado_busqueda` cambie a `completado:...` y no queden filas del usuario en `no_completado_aun`,
-   *   apaga el punto verde al instante y muestra el mensaje exacto según `completado:entregados:pedidos`.
+   *   apaga el punto verde al instante y muestra el mensaje exacto (con contactos encontrados o sin coincidencias).
    */
   const syncResultCounts = useCallback(
     ({
@@ -214,10 +280,25 @@ export function ActivityProvider({ children }) {
       const isErrorStatus = estadoStr === 'error' || estadoStr.startsWith('error:')
       const metaMatch = estadoStr.match(/^procesando:(\d+)/)
       const parsedMeta = metaMatch ? Number(metaMatch[1]) : null
-      const isProcessingStatus = !isErrorStatus && estadoStr.startsWith('procesando')
-      const incompleteRowsActive = !isErrorStatus && Boolean(hasIncompleteRecords)
+      const rawIsProcessing = !isErrorStatus && estadoStr.startsWith('procesando')
+      const rawIncomplete = !isErrorStatus && Boolean(hasIncompleteRecords)
+
+      // Si acabamos de fallar por corte/interrupción, no reactivar el spinner con el mismo `procesando:...` obsoleto
+      const suppressed = suppressedProcessingRef.current
+      const isSuppressedStale =
+        Boolean(suppressed) &&
+        (rawIsProcessing || rawIncomplete) &&
+        (suppressed === '__any_stale__' || suppressed === estadoStr)
+
+      const isProcessingStatus = rawIsProcessing && !isSuppressedStale
+      const incompleteRowsActive = rawIncomplete && !isSuppressedStale
       const keepActiveGreen = isProcessingStatus || incompleteRowsActive
-      const completionInfo = !keepActiveGreen && !isErrorStatus ? parseCompletionStatus(estadoStr) : null
+
+      if (!rawIsProcessing && !rawIncomplete && estadoStr.startsWith('completado')) {
+        suppressedProcessingRef.current = null
+      }
+
+      const completionInfo = !keepActiveGreen && !isErrorStatus && !isSuppressedStale ? parseCompletionStatus(estadoStr) : null
       const errorMsg = isErrorStatus ? SEARCH_ERROR_ALERT_MSG : null
 
       const numericSaldo =
@@ -226,6 +307,10 @@ export function ActivityProvider({ children }) {
           : null
 
       setProcessingState((prev) => {
+        if (isSuppressedStale) {
+          return prev
+        }
+
         if (keepActiveGreen) {
           const nextMeta = parsedMeta ?? prev.processingMeta ?? null
           if (
@@ -248,17 +333,19 @@ export function ActivityProvider({ children }) {
           }
         }
 
+        const effectiveCompletion = completionInfo ?? (isErrorStatus ? null : prev.completionInfo)
+        const effectiveError = isErrorStatus ? errorMsg : completionInfo ? null : prev.errorMessage
         const prevMsg = prev.completionInfo?.message ?? null
-        const nextMsg = completionInfo?.message ?? null
+        const nextMsg = effectiveCompletion?.message ?? null
         if (
           prev.estadoBusqueda === (estadoStr || null) &&
           prev.isProcessing === false &&
           prev.hasIncompleteRecords === false &&
           prev.processingMeta === null &&
           prevMsg === nextMsg &&
-          prev.completionInfo?.entregados === (completionInfo?.entregados ?? null) &&
-          prev.completionInfo?.pedidos === (completionInfo?.pedidos ?? null) &&
-          prev.errorMessage === errorMsg
+          prev.completionInfo?.entregados === (effectiveCompletion?.entregados ?? null) &&
+          prev.completionInfo?.pedidos === (effectiveCompletion?.pedidos ?? null) &&
+          prev.errorMessage === effectiveError
         ) {
           return prev
         }
@@ -267,8 +354,8 @@ export function ActivityProvider({ children }) {
           isProcessing: false,
           hasIncompleteRecords: false,
           processingMeta: null,
-          completionInfo,
-          errorMessage: errorMsg,
+          completionInfo: effectiveCompletion,
+          errorMessage: effectiveError,
         }
       })
 
@@ -309,11 +396,13 @@ export function ActivityProvider({ children }) {
           // Solo cerramos la actividad cuando ya NO esté en procesando: ni queden filas en no_completado_aun
           if (!keepActiveGreen && (serverCompleted || creditsChanged || elapsed >= MAX_POLL_DURATION_MS)) {
             changed = true
+            const entregadosFinal = completionInfo?.entregados ?? rawNuevos
+            const pedidosFinal = completionInfo?.pedidos ?? nextMeta
             return {
               ...a,
-              registrosNuevos: completionInfo?.entregados ?? rawNuevos,
-              metaSolicitada: completionInfo?.pedidos ?? nextMeta,
-              completionMessage: completionInfo?.message || 'Búsqueda finalizada',
+              registrosNuevos: entregadosFinal,
+              metaSolicitada: pedidosFinal,
+              completionMessage: completionInfo?.message || buildCompletionMessage({ entregados: entregadosFinal, pedidos: pedidosFinal }),
               status: 'completed',
               finishedAt: currentNow,
             }
@@ -348,6 +437,7 @@ export function ActivityProvider({ children }) {
               registrosNuevos: 0,
               metaSolicitada: parsedMeta,
               completionMessage: null,
+              errorMessage: null,
             },
             ...next.slice(0, 7),
           ]
@@ -437,6 +527,7 @@ export function ActivityProvider({ children }) {
       completeActivity,
       failActivity,
       handleSearchError,
+      clearError,
       syncResultCounts,
       registerRefreshHandler,
       triggerRefresh,
@@ -459,6 +550,7 @@ export function ActivityProvider({ children }) {
       completeActivity,
       failActivity,
       handleSearchError,
+      clearError,
       syncResultCounts,
       registerRefreshHandler,
       triggerRefresh,

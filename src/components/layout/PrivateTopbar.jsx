@@ -150,7 +150,7 @@ export default function PrivateTopbar({ sections = [], active, onChange }) {
           })()}
 
           {/* Indicador compacto en barra superior cuando hay búsqueda activa */}
-          {activity?.hasRunning && (
+          {activity?.hasRunning ? (
             <span
               id="topbar-live-status"
               className="hidden items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs font-semibold text-emerald-600 dark:text-emerald-300 md:inline-flex"
@@ -158,6 +158,18 @@ export default function PrivateTopbar({ sections = [], active, onChange }) {
               <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-emerald-500" />
               <span>Búsqueda en curso · Verificando prospectos...</span>
             </span>
+          ) : (
+            (activity?.errorMessage || activity?.activities?.[0]?.status === 'error') && (
+              <button
+                type="button"
+                id="topbar-error-status"
+                onClick={() => setActivityOpen(true)}
+                className="hidden items-center gap-2 rounded-xl border border-red-500/35 bg-red-500/10 px-3 py-2 text-xs font-semibold text-red-600 transition hover:bg-red-500/20 dark:text-red-300 md:inline-flex cursor-pointer"
+              >
+                <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-red-500" />
+                <span>Problema en la búsqueda · Ver aviso</span>
+              </button>
+            )
           )}
 
           {/* Botón desplegable de Actividad / Estado en Vivo */}
@@ -185,8 +197,12 @@ export default function PrivateTopbar({ sections = [], active, onChange }) {
                     }`}
                   />
                   <span className="absolute right-2 top-2 flex h-2.5 w-2.5">
-                    {activity?.hasRunning && (
-                      <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-80" />
+                    {(activity?.hasRunning || hasError) && (
+                      <span
+                        className={`absolute inline-flex h-full w-full animate-ping rounded-full opacity-80 ${
+                          activity?.hasRunning ? 'bg-emerald-400' : 'bg-red-400'
+                        }`}
+                      />
                     )}
                     <span
                       className={`relative inline-flex h-2.5 w-2.5 rounded-full ${
@@ -296,11 +312,46 @@ export default function PrivateTopbar({ sections = [], active, onChange }) {
                         </div>
                       )
                     })
+                  ) : activity?.errorMessage || activity?.activities?.[0]?.status === 'error' ? (
+                    <div className="space-y-2">
+                      {(activity?.activities?.some((a) => a.status === 'error')
+                        ? activity.activities.filter((a) => a.status === 'error').slice(0, 2)
+                        : [{ id: 'db-error-state', type: 'exploratoria', errorMessage: activity.errorMessage }]
+                      ).map((item) => (
+                        <div
+                          key={item.id}
+                          className="rounded-xl border border-red-500/30 bg-red-500/10 p-3"
+                          role="alert"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="flex items-center gap-1.5 text-xs font-bold text-red-600 dark:text-red-300">
+                              <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                              {item.type === 'exploratoria' ? 'Búsqueda Exploratoria' : 'Búsqueda Específica'}
+                            </span>
+                            <span className="rounded-full bg-red-500/20 px-2 py-0.5 text-[10px] font-semibold text-red-600 dark:text-red-200">
+                              Error en ejecución
+                            </span>
+                          </div>
+                          <p className="mt-1.5 text-[11px] leading-relaxed text-ink">
+                            {item.errorMessage || 'Hubo un problema al ejecutar la búsqueda. Por favor, inténtalo nuevamente.'}
+                          </p>
+                        </div>
+                      ))}
+                      <button
+                        type="button"
+                        id="activity-refresh-now"
+                        onClick={() => activity?.triggerRefresh?.()}
+                        disabled={activity?.manualRefreshing}
+                        className="btn btn-ghost btn-sm h-8 w-full justify-center text-xs"
+                      >
+                        <RefreshCw className={`h-3.5 w-3.5 text-electric ${activity?.manualRefreshing ? 'animate-spin' : ''}`} />
+                        Actualizar datos ahora
+                      </button>
+                    </div>
                   ) : (
                     <div className="rounded-xl border border-line bg-mist/40 p-3 text-center">
                       <p className="text-xs font-semibold text-ink">
-                        {activity?.errorMessage ||
-                          activity?.completionMessage ||
+                        {activity?.completionMessage ||
                           (activity?.activities?.some((a) => a.status === 'completed')
                             ? 'Búsqueda finalizada'
                             : 'Sin procesos en ejecución')}
@@ -315,33 +366,6 @@ export default function PrivateTopbar({ sections = [], active, onChange }) {
                         <RefreshCw className={`h-3.5 w-3.5 text-electric ${activity?.manualRefreshing ? 'animate-spin' : ''}`} />
                         Actualizar datos ahora
                       </button>
-                    </div>
-                  )}
-
-                  {(activity?.errorMessage || activity?.activities?.some((a) => a.status === 'error')) && (
-                    <div className="space-y-2">
-                      {(activity?.activities?.some((a) => a.status === 'error')
-                        ? activity.activities.filter((a) => a.status === 'error').slice(0, 2)
-                        : [{ id: 'db-error-state', type: 'exploratoria', errorMessage: activity.errorMessage }]
-                      ).map((item) => (
-                        <div
-                          key={item.id}
-                          className="rounded-xl border border-red-500/30 bg-red-500/10 p-3"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="flex items-center gap-1.5 text-xs font-bold text-red-500 dark:text-red-300">
-                              <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-                              {item.type === 'exploratoria' ? 'Búsqueda Exploratoria' : 'Búsqueda Específica'}
-                            </span>
-                            <span className="rounded-full bg-red-500/20 px-2 py-0.5 text-[10px] font-semibold text-red-500 dark:text-red-200">
-                              Error en ejecución
-                            </span>
-                          </div>
-                          <p className="mt-1.5 text-[11px] leading-relaxed text-ink">
-                            {item.errorMessage || 'Hubo un problema temporal con la búsqueda. Tus créditos no fueron descontados.'}
-                          </p>
-                        </div>
-                      ))}
                     </div>
                   )}
 

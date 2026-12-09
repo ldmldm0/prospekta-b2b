@@ -1,4 +1,4 @@
-import { AlertTriangle, CheckCircle2, Coins, Info, RefreshCw, Sparkles } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, Coins, Info, RefreshCw, RotateCcw, Sparkles } from 'lucide-react'
 import { usePreferences } from '../../context/PreferencesContext'
 
 /** Barra de progreso y aviso de procesamiento en tiempo real mientras corre la búsqueda. step: 0..3 */
@@ -7,15 +7,18 @@ export default function ExecutionProgress({
   running = false,
   liveActivity = null,
   completionMessage = null,
+  completedFoundCount = null,
   errorMessage = null,
   showSyncNotice = false,
   onRefresh,
+  onRetry,
 }) {
   const { t } = usePreferences()
   const steps = t('search.progress')
   const safeStep = step === null || step === undefined ? 0 : step
   const hasError = !running && Boolean(errorMessage)
   const done = !running && !hasError && (safeStep >= steps.length - 1 || Boolean(completionMessage))
+  const zeroMatches = done && completedFoundCount === 0
   const rawNuevos = liveActivity?.registrosNuevos ?? 0
   const meta = liveActivity?.metaSolicitada
   const hasLiveMeta = Boolean(meta && meta > 0)
@@ -34,26 +37,52 @@ export default function ExecutionProgress({
     return (
       <div
         id="search-error-alert"
-        className="mt-6 flex items-start gap-3 rounded-2xl border border-red-500/35 bg-red-500/10 p-4 sm:p-5 animate-pop"
+        className="mt-6 flex flex-wrap items-start justify-between gap-3 rounded-2xl border border-red-500/35 bg-red-500/10 p-4 sm:p-5 animate-pop"
         role="alert"
       >
-        <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-red-500" />
-        <div className="min-w-0 flex-1">
-          <p className="text-xs font-bold text-red-600 dark:text-red-300">
-            {errorMessage}
-          </p>
+        <div className="flex min-w-0 flex-1 items-start gap-3">
+          <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-red-500" />
+          <div className="min-w-0 flex-1">
+            <p className="text-xs font-bold text-red-600 dark:text-red-300">
+              No se pudo completar la búsqueda
+            </p>
+            <p className="mt-1 text-xs leading-relaxed text-red-600/90 dark:text-red-200/90">
+              {errorMessage}
+            </p>
+          </div>
         </div>
+        {onRetry && (
+          <button
+            type="button"
+            id="search-retry-btn"
+            onClick={() => onRetry()}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-red-500/35 bg-red-500/15 px-3 py-1.5 text-xs font-semibold text-red-600 transition hover:bg-red-500/25 dark:text-red-200 cursor-pointer"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            Intentar nuevamente
+          </button>
+        )}
       </div>
     )
   }
 
   return (
-    <div className="mt-6 rounded-2xl border border-electric/30 bg-electric-50 p-4 sm:p-5 animate-pop" role="status" aria-live="polite">
+    <div
+      className={`mt-6 rounded-2xl border p-4 sm:p-5 animate-pop ${
+        zeroMatches ? 'border-amber-500/30 bg-amber-500/10' : 'border-electric/30 bg-electric-50'
+      }`}
+      role="status"
+      aria-live="polite"
+    >
       <div className="mb-2 flex flex-wrap items-center justify-between gap-3 text-xs">
         <span className="flex flex-wrap items-center gap-2 font-semibold text-ink">
           {done ? (
             <>
-              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-500" />
+              {zeroMatches ? (
+                <Info className="h-4 w-4 shrink-0 text-amber-500" />
+              ) : (
+                <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-500" />
+              )}
               <span>{finalDoneText}</span>
             </>
           ) : (
@@ -75,7 +104,9 @@ export default function ExecutionProgress({
       </div>
       <div className="h-2 w-full overflow-hidden rounded-full bg-line">
         <div
-          className="h-full rounded-full bg-gradient-to-r from-electric to-navy-700 transition-all duration-500"
+          className={`h-full rounded-full transition-all duration-500 ${
+            zeroMatches ? 'bg-amber-500/75' : 'bg-gradient-to-r from-electric to-navy-700'
+          }`}
           style={{ width: `${done ? 100 : pct}%` }}
         />
       </div>

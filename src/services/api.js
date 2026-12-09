@@ -112,19 +112,22 @@ export async function postToN8n(directUrl, payload, { signal } = {}) {
   }
 }
 
+const SEARCH_INTERRUPTED_ERRORS = {
+  es: 'Hubo un problema al ejecutar la búsqueda o se interrumpió la conexión. Por favor, inténtalo nuevamente.',
+  en: 'There was a problem running the search or the connection was interrupted. Please try again.',
+}
+
 /**
- * POST JSON sin AbortController ni timeout corto para búsquedas largas (Exploratoria / Específica).
- * - Si el proxy devuelve 502/504 o corta la conexión por espera, devuelve { ok: true, status: 'processing', background: true }
- *   sin mostrar falsos errores, para que el sondeo en segundo plano continúe hasta completar.
- * - Solo lanza ApiError ante HTTP 400 / 500 explícito (distinto de 502/504) o JSON con { ok: false }.
+ * POST JSON sin cortes artificiales de pocos segundos para búsquedas largas (Exploratoria / Específica).
+ * - Envuelve la petición en try/catch y valida tanto el estado HTTP como el cuerpo JSON devuelto por el webhook.
+ * - Ante error HTTP, corte de red, interrupción del proxy (502/504) o payload de error (`ok: false`, `error`,
+ *   `status: "error"`, `estado_busqueda: "error"`), lanza `ApiError` para que la UI detenga la carga
+ *   y notifique de inmediato al usuario.
  */
 async function callSearchEndpoint(directUrl, payload, lang = 'es') {
-  const fallback = getFriendlySearchError(lang)
+  const interruptedMsg = SEARCH_INTERRUPTED_ERRORS[lang] || SEARCH_INTERRUPTED_ERRORS.es
   try {
     const res = await postToN8n(directUrl, payload ?? {})
-    if (res.status === 502 || res.status === 504) {
-      return { ok: true, status: 'processing', background: true }
-    }
     const text = await res.text()
     let data = {}
     if (text) {
@@ -134,16 +137,38 @@ async function callSearchEndpoint(directUrl, payload, lang = 'es') {
         data = {}
       }
     }
-    if ((res.status === 400 || (res.status >= 500 && res.status !== 502 && res.status !== 504) || !res.ok) || (data && data.ok === false)) {
-      const exactServerMsg = (data && typeof data === 'object' ? data.error || data.mensaje || data.message : '') || ''
-      throw new ApiError(exactServerMsg || fallback, { status: res.status, data })
+
+    const rawEstado = String(data?.estado_busqueda ?? data?.estado ?? data?.status ?? '')
+      .trim()
+      .toLowerCase()
+    const hasPayloadError =
+      Boolean(data && typeof data === 'object') &&
+      (data.ok === false ||
+        data.success === false ||
+        rawEstado === 'error' ||
+        rawEstado.startsWith('error:') ||
+        Boolean(data.error))
+
+    if (!res.ok || hasPayloadError) {
+      const exactServerMsg =
+        (data && typeof data === 'object' ? data.error || data.mensaje || data.message : '') || ''
+      const cleanMsg = sanitizeErrorMessage(exactServerMsg, interruptedMsg)
+      const isInterrupted = res.status === 502 || res.status === 503 || res.status === 504 || res.status === 408
+      throw new ApiError(cleanMsg, {
+        status: res.status,
+        data,
+        code: isInterrupted ? 'interrupted' : 'webhook_error',
+      })
     }
+
     touchActiveSession()
     return data
   } catch (err) {
     if (err instanceof ApiError) throw err
-    // Cortes de red / proxy / AbortError mientras n8n sigue trabajando en segundo plano
-    return { ok: true, status: 'processing', background: true }
+    throw new ApiError(interruptedMsg, {
+      status: 0,
+      code: 'interrupted',
+    })
   }
 }
 

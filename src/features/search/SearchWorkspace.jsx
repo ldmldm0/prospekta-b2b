@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Check, Coins, Compass, Globe2, Loader2, Rocket, Target } from 'lucide-react'
 import { createDefaultEspecifica, createDefaultExploratoria } from '../../config/searchOptions'
-import { useActivity } from '../../context/ActivityContext'
+import { buildCompletionMessage, parseCompletionStatus, SEARCH_ERROR_ALERT_MSG, useActivity } from '../../context/ActivityContext'
 import { useAuth } from '../../context/AuthContext'
 import { usePreferences } from '../../context/PreferencesContext'
 import { useToast } from '../../components/ui/Toast'
@@ -15,10 +15,43 @@ import { buildEspecificaPayload, buildExploratoriaPayload, runSearch } from './s
 
 const MODE_ICONS = { exploratoria: Globe2, especifica: Target }
 
+/** Cuenta cuántos registros nuevos aparecieron respecto a los IDs/conteo previos a la búsqueda. */
+function countNewResultRows(freshList = [], baselineIds = [], baselineCount = 0) {
+  if (!Array.isArray(freshList)) return 0
+  if (baselineIds.length > 0) {
+    const baseSet = new Set(baselineIds.map(String))
+    let added = 0
+    for (const row of freshList) {
+      const rid = getRowId(row)
+      if (rid === null || rid === undefined || !baseSet.has(String(rid))) {
+        added += 1
+      }
+    }
+    return added
+  }
+  return Math.max(0, freshList.length - baselineCount)
+}
+
+/** Extrae un conteo explícito de contactos entregados desde la respuesta directa del webhook si viene informado. */
+function extractResponseFoundCount(res) {
+  if (!res || typeof res !== 'object') return null
+  const directNums = [res.entregados, res.encontrados, res.total_encontrados, res.total_contactos, res.contactos_encontrados, res.total]
+  for (const n of directNums) {
+    if (n !== undefined && n !== null && Number.isFinite(Number(n))) {
+      return Math.max(0, Number(n))
+    }
+  }
+  const arrays = [res.resultados_lista, res.historial_exploratorio, res.resultados, res.prospectos, res.contactos, res.data]
+  for (const arr of arrays) {
+    if (Array.isArray(arr)) return arr.length
+  }
+  return null
+}
+
 /**
  * Buscador B2B con estados 100% independientes entre Búsqueda Exploratoria y Búsqueda Específica.
- * Al finalizar cualquier búsqueda (exitosa o parcial), recarga automáticamente `mis-datos`
- * para actualizar créditos, contadores, tablas de resultados y el estado "Procesado" de las empresas.
+ * Al finalizar cualquier búsqueda (exitosa, sin coincidencias o con error/corte), valida respuesta,
+ * `estado_busqueda` y `resultados_lista` / `historial_exploratorio` para actualizar créditos, tablas y avisos.
  */
 export default function SearchWorkspace({
   historialExploratorio = [],
@@ -79,55 +112,65 @@ export default function SearchWorkspace({
     }
   }
 
-  const startExploratoria = async () => {
-    if ((usuario?.saldo_creditos ?? 0) <= 0) {
-      toast(t('search.toast.noCredits'), 'error')
-      return
+  /**
+   * Flujo unificado de finalización: detiene carga, muestra mensaje claro (contactos encontrados o
+   * sin coincidencias válidas), actualiza resultados y saldo de créditos.
+   */
+  const finalizeSearchSuccess = ({
+    searchMode,
+    activityId,
+    res,
+    freshData,
+    baselineIds,
+    baselineCount,
+    requestedMeta,
+    setStepFn,
+  }) => {
+    const rawEstado = String(freshData?.estado_busqueda ?? res?.estado_busqueda ?? '').trim().toLowerCase()
+    const parsedCompletion = parseCompletionStatus(rawEstado)
+    const freshList =
+      searchMode === 'exploratoria' ? freshData?.historial_exploratorio : freshData?.resultados_lista
+    const newlyAddedCount = countNewResultRows(freshList, baselineIds, baselineCount)
+    const resCount = extractResponseFoundCount(res)
+
+    const entregados =
+      parsedCompletion?.entregados !== null && parsedCompletion?.entregados !== undefined
+        ? parsedCompletion.entregados
+        : resCount !== null
+          ? resCount
+          : newlyAddedCount
+    const pedidos = parsedCompletion?.pedidos ?? requestedMeta ?? null
+    const completionMsg = parsedCompletion?.message || buildCompletionMessage({ entregados, pedidos })
+
+    if (searchMode === 'especifica') {
+      markCompaniesProcessed?.(empresasCliente)
     }
-    setRunningExp(true)
-    const baselineIds = (Array.isArray(historialExploratorio) ? historialExploratorio : [])
-      .map((r) => getRowId(r))
-      .filter((id) => id !== null && id !== undefined)
-      .map(String)
 
-    const requestedNum = Number(exploratoria?.cantidad)
-    const requestedMeta = Number.isFinite(requestedNum) && requestedNum > 0 && requestedNum < 9999 ? requestedNum : null
-
-    const activityId = activity?.startActivity('exploratoria', {
-      baselineCount: historialExploratorio.length,
-      baselineIds,
-      baselineCredits: usuario?.saldo_creditos,
-      requestedMeta,
+    setStepFn(3)
+    setResultsTab(searchMode)
+    activity?.completeActivity(activityId, {
+      message: completionMsg,
+      entregados,
+      pedidos,
     })
-    try {
-      const payload = buildExploratoriaPayload({ usuario, lang, exploratoria })
-      const res = await runSearch('exploratoria', payload, { onStep: setStepExp })
-      if (res?.status === 'processing' || res?.background) {
-        // n8n sigue trabajando en segundo plano: mantener estado activo sin mostrar errores
-        return
-      }
-      syncImmediateCredits(res)
-      setStepExp(3)
-      setResultsTab('exploratoria')
-      await refreshData()
-      activity?.completeActivity(activityId)
+
+    if (entregados > 0) {
       scheduleFollowUpRefresh()
-      toast(t('search.toast.completed'))
+      toast(completionMsg, 'success')
       setTimeout(() => document.getElementById('results-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 350)
-    } catch (err) {
-      setStepExp(null)
-      const outcome = activity?.handleSearchError?.(activityId, err)
-      if (outcome && !outcome.keepPolling) {
-        toast(outcome.message || 'La búsqueda falló en el servidor. Revisa los parámetros o intenta nuevamente.', 'error')
-      }
-    } finally {
-      setRunningExp(false)
-      setTimeout(() => setStepExp(null), 2600)
+    } else {
+      toast(completionMsg, 'info')
     }
   }
 
-  const startEspecifica = async () => {
-    if (!empresasCliente.length && !filesEsp.length) {
+  /**
+   * Ejecución unificada con try/catch y validación de respuesta, `estado_busqueda` y resultados
+   * tanto para Búsqueda Exploratoria como para Búsqueda Específica.
+   */
+  const executeSearch = async (searchMode) => {
+    const isExploratory = searchMode === 'exploratoria'
+
+    if (!isExploratory && !empresasCliente.length && !filesEsp.length) {
       toast(t('search.toast.noCompanies'), 'error')
       return
     }
@@ -135,48 +178,106 @@ export default function SearchWorkspace({
       toast(t('search.toast.noCredits'), 'error')
       return
     }
-    setRunningEsp(true)
-    const activityId = activity?.startActivity('especifica', {
-      baselineCount: resultadosLista.length,
+
+    const setRunning = isExploratory ? setRunningExp : setRunningEsp
+    const setStep = isExploratory ? setStepExp : setStepEsp
+    const baselineList = Array.isArray(isExploratory ? historialExploratorio : resultadosLista)
+      ? isExploratory
+        ? historialExploratorio
+        : resultadosLista
+      : []
+    const baselineCount = baselineList.length
+    const baselineIds = baselineList
+      .map((r) => getRowId(r))
+      .filter((id) => id !== null && id !== undefined)
+      .map(String)
+
+    const requestedNum = isExploratory ? Number(exploratoria?.cantidad) : null
+    const requestedMeta =
+      isExploratory && Number.isFinite(requestedNum) && requestedNum > 0 && requestedNum < 9999
+        ? requestedNum
+        : null
+
+    setRunning(true)
+    const activityId = activity?.startActivity(searchMode, {
+      baselineCount,
+      baselineIds,
       baselineCredits: usuario?.saldo_creditos,
+      requestedMeta,
     })
+
     try {
-      const payload = buildEspecificaPayload({
-        usuario,
-        lang,
-        especifica,
-        companies: empresasCliente,
-        files: filesEsp,
-      })
-      const res = await runSearch('especifica', payload, { onStep: setStepEsp })
-      if (res?.status === 'processing' || res?.background) {
-        // n8n sigue trabajando en segundo plano: mantener estado activo sin mostrar errores
-        return
-      }
+      const payload = isExploratory
+        ? buildExploratoriaPayload({ usuario, lang, exploratoria })
+        : buildEspecificaPayload({
+            usuario,
+            lang,
+            especifica,
+            companies: empresasCliente,
+            files: filesEsp,
+          })
+
+      const res = await runSearch(searchMode, payload, { onStep: setStep })
       syncImmediateCredits(res)
-      markCompaniesProcessed?.(empresasCliente)
-      setStepEsp(3)
-      setResultsTab('especifica')
-      await refreshData()
-      activity?.completeActivity(activityId)
-      scheduleFollowUpRefresh()
-      toast(t('search.toast.completed'))
-      setTimeout(() => document.getElementById('results-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 350)
+
+      const freshData = await refreshData().catch(() => null)
+      const dbEstado = String(freshData?.estado_busqueda ?? res?.estado_busqueda ?? '')
+        .trim()
+        .toLowerCase()
+
+      if (dbEstado === 'error' || dbEstado.startsWith('error:')) {
+        throw new Error(SEARCH_ERROR_ALERT_MSG)
+      }
+
+      finalizeSearchSuccess({
+        searchMode,
+        activityId,
+        res,
+        freshData,
+        baselineIds,
+        baselineCount,
+        requestedMeta,
+        setStepFn: setStep,
+      })
     } catch (err) {
-      setStepEsp(null)
-      const outcome = activity?.handleSearchError?.(activityId, err)
-      if (outcome && !outcome.keepPolling) {
-        toast(outcome.message || 'La búsqueda falló en el servidor. Revisa los parámetros o intenta nuevamente.', 'error')
+      setStep(null)
+      // Validar estado real en BD (estado_busqueda y resultados_lista / historial_exploratorio) antes de reportar error
+      const freshData = await refreshData().catch(() => null)
+      const dbEstado = String(freshData?.estado_busqueda ?? '').trim().toLowerCase()
+
+      if (dbEstado.startsWith('completado')) {
+        finalizeSearchSuccess({
+          searchMode,
+          activityId,
+          res: null,
+          freshData,
+          baselineIds,
+          baselineCount,
+          requestedMeta,
+          setStepFn: setStep,
+        })
+      } else {
+        const outcome = activity?.handleSearchError?.(activityId, err, {
+          suppressStaleEstado: dbEstado || null,
+          type: searchMode,
+        })
+        const visibleMsg = outcome?.message || err?.message || SEARCH_ERROR_ALERT_MSG
+        toast(visibleMsg, 'error')
       }
     } finally {
-      setRunningEsp(false)
-      setTimeout(() => setStepEsp(null), 2600)
+      setRunning(false)
+      setTimeout(() => setStep(null), 2600)
     }
   }
 
+  const startExploratoria = () => executeSearch('exploratoria')
+  const startEspecifica = () => executeSearch('especifica')
+
   const isExp = mode === 'exploratoria'
-  const bgRunningExp = Boolean(activity?.activeActivities?.some((a) => a.type === 'exploratoria') || activity?.isProcessing)
-  const bgRunningEsp = Boolean(activity?.activeActivities?.some((a) => a.type === 'especifica'))
+  const hasActiveSpecific = Boolean(activity?.activeActivities?.some((a) => a.type === 'especifica'))
+  const hasActiveExploratoria = Boolean(activity?.activeActivities?.some((a) => a.type === 'exploratoria'))
+  const bgRunningExp = hasActiveExploratoria || (Boolean(activity?.isProcessing) && !hasActiveSpecific)
+  const bgRunningEsp = hasActiveSpecific
   const isRunningExp = runningExp || bgRunningExp
   const isRunningEsp = runningEsp || bgRunningEsp
   const anyRunning = isRunningExp || isRunningEsp
@@ -383,9 +484,11 @@ export default function SearchWorkspace({
             running={anyRunning}
             liveActivity={activity?.activeActivities?.find((a) => a.type === mode) || activity?.activeActivities?.[0] || null}
             completionMessage={completionMessage}
+            completedFoundCount={activity?.completionInfo?.entregados ?? null}
             errorMessage={errorMessage}
             showSyncNotice={showSyncNotice}
             onRefresh={refreshData}
+            onRetry={isExp ? startExploratoria : startEspecifica}
           />
         )}
       </section>
