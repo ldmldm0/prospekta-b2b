@@ -136,6 +136,9 @@ export function ActivityProvider({ children }) {
   const lastUserIdRef = useRef(userId)
   const [manualRefreshing, setManualRefreshing] = useState(false)
   const [cancelling, setCancelling] = useState(false)
+  const [notificationDismissed, setNotificationDismissed] = useState(false)
+  const [resultsFilterCommand, setResultsFilterCommand] = useState(null)
+  const prevRunningRef = useRef(Boolean(initialPersisted))
 
   const [processingState, setProcessingState] = useState(() =>
     initialPersisted
@@ -241,6 +244,18 @@ export function ActivityProvider({ children }) {
     )
   }, [])
 
+  const dismissNotification = useCallback(() => {
+    setNotificationDismissed(true)
+  }, [])
+
+  const openLiveResults = useCallback(({ tab = null, dateFilter = null } = {}) => {
+    setResultsFilterCommand({
+      tab: tab === 'especifica' || tab === 'exploratoria' ? tab : null,
+      dateFilter: dateFilter || null,
+      seq: Date.now(),
+    })
+  }, [])
+
   const startActivity = useCallback(
     (type, { baselineCount = 0, baselineCredits = null, baselineIds = [], requestedMeta = null } = {}) => {
       const id = `${type}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
@@ -256,6 +271,7 @@ export function ActivityProvider({ children }) {
 
       // Al iniciar una búsqueda nueva, limpiamos cualquier error/cancelación previa o estado suprimido
       suppressedProcessingRef.current = null
+      setNotificationDismissed(false)
 
       const newActivity = {
         id,
@@ -294,6 +310,7 @@ export function ActivityProvider({ children }) {
     (id, { message = null, entregados = null, pedidos = null } = {}) => {
       const finalMessage = message || buildCompletionMessage({ entregados, pedidos })
       suppressedProcessingRef.current = null
+      setNotificationDismissed(false)
       writePersistedSearch(userId, null)
 
       setProcessingState((prev) => ({
@@ -337,6 +354,7 @@ export function ActivityProvider({ children }) {
       const cleanMsg = errorMessage || SEARCH_ERROR_ALERT_MSG
       // Evita que un estado `procesando:...` obsoleto en BD tras un corte reactive el spinner inmediatamente
       suppressedProcessingRef.current = suppressStaleEstado ? String(suppressStaleEstado).trim().toLowerCase() : '__any_stale__'
+      setNotificationDismissed(false)
       writePersistedSearch(userId, null)
 
       setProcessingState((prev) => ({
@@ -391,7 +409,7 @@ export function ActivityProvider({ children }) {
    * Cancela manualmente una búsqueda en curso (Exploratoria o Específica):
    * - Aborta la petición HTTP activa si existe.
    * - Envía la señal de cancelación a n8n / BD (`estado_busqueda: 'cancelado'`).
-   * - Limpia la persistencia local, detiene el seguimiento activo y muestra aviso claro.
+   * - Limpia la persistencia local, detiene el seguimiento activo, refresca datos/créditos y muestra aviso claro.
    */
   const cancelActiveSearch = useCallback(
     async ({ type = null, message = SEARCH_CANCELLED_MSG } = {}) => {
@@ -402,6 +420,7 @@ export function ActivityProvider({ children }) {
 
       // 1. Detener inmediatamente el seguimiento en el cliente y suprimir `procesando:...` obsoleto
       suppressedProcessingRef.current = '__any_stale__'
+      setNotificationDismissed(false)
       writePersistedSearch(userId, null)
 
       try {
@@ -456,9 +475,12 @@ export function ActivityProvider({ children }) {
         ]
       })
 
-      // 2. Enviar señal de cancelación a n8n / BD en segundo plano
+      // 2. Enviar señal de cancelación a n8n / BD y refrescar resultados y créditos
       if (userId) {
         await searchApi.cancelar(userId, activeType).catch(() => null)
+      }
+      if (refreshHandlerRef.current) {
+        await Promise.resolve(refreshHandlerRef.current()).catch(() => null)
       }
 
       setCancelling(false)
@@ -533,8 +555,15 @@ export function ActivityProvider({ children }) {
       const errorMsg = isErrorStatus ? SEARCH_ERROR_ALERT_MSG : null
       const cancelledMsg = isCancelledStatus ? SEARCH_CANCELLED_MSG : null
 
+      if (keepActiveGreen) {
+        setNotificationDismissed(false)
+      }
+
       if (isErrorStatus || isCancelledStatus || completionInfo?.isCompleted) {
         writePersistedSearch(userId, null)
+        if (prevRunningRef.current) {
+          setNotificationDismissed(false)
+        }
       }
 
       const numericSaldo =
@@ -766,6 +795,21 @@ export function ActivityProvider({ children }) {
       ? activities[0]?.cancelledMessage || SEARCH_CANCELLED_MSG
       : null)
 
+  // Al pasar de búsqueda en curso -> finalizada/error/cancelada, refresca resultados y créditos automáticamente
+  useEffect(() => {
+    const wasRunning = prevRunningRef.current
+    prevRunningRef.current = hasRunning
+    if (wasRunning && !hasRunning) {
+      const timer = setTimeout(() => {
+        if (refreshHandlerRef.current) {
+          refreshHandlerRef.current()
+        }
+      }, 1500)
+      return () => clearTimeout(timer)
+    }
+    return undefined
+  }, [hasRunning])
+
   // Auto-sincronización cada 15 segundos mientras exista una búsqueda activa o registros en no_completado_aun
   useEffect(() => {
     if (!hasRunning) return undefined
@@ -797,6 +841,8 @@ export function ActivityProvider({ children }) {
       hasRunning,
       cancelling,
       manualRefreshing,
+      notificationDismissed,
+      resultsFilterCommand,
       isProcessing: processingState.isProcessing,
       hasIncompleteRecords: processingState.hasIncompleteRecords,
       estadoBusqueda: processingState.estadoBusqueda,
@@ -814,6 +860,8 @@ export function ActivityProvider({ children }) {
       cancelActiveSearch,
       handleSearchError,
       clearError,
+      dismissNotification,
+      openLiveResults,
       syncResultCounts,
       registerRefreshHandler,
       registerAbortHandler,
@@ -825,6 +873,8 @@ export function ActivityProvider({ children }) {
       hasRunning,
       cancelling,
       manualRefreshing,
+      notificationDismissed,
+      resultsFilterCommand,
       processingState.isProcessing,
       processingState.hasIncompleteRecords,
       processingState.estadoBusqueda,
@@ -842,6 +892,8 @@ export function ActivityProvider({ children }) {
       cancelActiveSearch,
       handleSearchError,
       clearError,
+      dismissNotification,
+      openLiveResults,
       syncResultCounts,
       registerRefreshHandler,
       registerAbortHandler,

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Activity, AlertTriangle, Bell, CheckCircle2, Coins, LayoutDashboard, Loader2, LogOut, Menu, PlusCircle, RefreshCw, Search, ShieldCheck, X, XCircle } from 'lucide-react'
+import { Activity, AlertTriangle, ArrowDown, Bell, CheckCircle2, Coins, Filter, Info, LayoutDashboard, Loader2, LogOut, Menu, PlusCircle, RefreshCw, Search, ShieldCheck, X, XCircle } from 'lucide-react'
 import Logo from '../brand/Logo'
 import { LanguageToggle, MobilePreferences, ThemeToggle } from '../ui/PreferenceToggles'
 import { useToast } from '../ui/Toast'
@@ -12,7 +12,8 @@ import { useRouter } from '../../router'
 
 /**
  * Barra superior privada: logo oficial, navegación entre Buscador (/dashboard) y Panel (/admin),
- * saldo de créditos real, botón de Actividad en Vivo, "Recargar Créditos", idioma, tema y Cerrar Sesión.
+ * saldo de créditos real, botón de Actividad en Vivo, notificación persistente superior,
+ * "Recargar Créditos", idioma, tema y Cerrar Sesión.
  */
 export default function PrivateTopbar({ sections = [], active, onChange }) {
   const activity = useActivity()
@@ -30,6 +31,21 @@ export default function PrivateTopbar({ sections = [], active, onChange }) {
     if (res?.cancelled) {
       toast(res.message || 'Búsqueda cancelada por el usuario.', 'info')
     }
+  }
+
+  const handleOpenLiveResults = ({ tab = null, dateFilter = null } = {}) => {
+    setActivityOpen(false)
+    const activeTab =
+      tab ||
+      (activity?.runningEspecifica
+        ? 'especifica'
+        : activity?.runningExploratoria
+          ? 'exploratoria'
+          : activity?.activities?.[0]?.type || null)
+    if (path !== '/dashboard') {
+      navigate('/dashboard')
+    }
+    activity?.openLiveResults?.({ tab: activeTab, dateFilter })
   }
 
   useEffect(() => {
@@ -160,13 +176,15 @@ export default function PrivateTopbar({ sections = [], active, onChange }) {
 
           {/* Indicador compacto en barra superior cuando hay búsqueda activa */}
           {activity?.hasRunning ? (
-            <span
+            <button
+              type="button"
               id="topbar-live-status"
-              className="hidden items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs font-semibold text-emerald-600 dark:text-emerald-300 md:inline-flex"
+              onClick={() => setActivityOpen((v) => !v)}
+              className="hidden items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs font-semibold text-emerald-600 transition hover:bg-emerald-500/20 dark:text-emerald-300 md:inline-flex cursor-pointer"
             >
               <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-emerald-500" />
               <span>Búsqueda en curso · Verificando prospectos...</span>
-            </span>
+            </button>
           ) : (
             (activity?.errorMessage || activity?.activities?.[0]?.status === 'error') && (
               <button
@@ -336,6 +354,33 @@ export default function PrivateTopbar({ sections = [], active, onChange }) {
                           <p className="mt-1 pl-4 text-[11px] leading-relaxed text-muted">
                             {t('search.processingBanner')}
                           </p>
+                          <div className="mt-2.5 flex flex-wrap items-center gap-1.5 pl-4">
+                            <button
+                              type="button"
+                              onClick={() => handleOpenLiveResults({ tab: item.type, dateFilter: 'ejecucion_reciente' })}
+                              className="inline-flex items-center gap-1 rounded-lg border border-electric/30 bg-electric/10 px-2 py-1 text-[10px] font-semibold text-electric transition hover:bg-electric/20 cursor-pointer"
+                            >
+                              <Filter className="h-3 w-3" />
+                              Ejecución reciente
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleOpenLiveResults({ tab: item.type, dateFilter: 'hoy' })}
+                              className="inline-flex items-center gap-1 rounded-lg border border-line bg-surface px-2 py-1 text-[10px] font-semibold text-ink transition hover:border-electric hover:text-electric cursor-pointer"
+                            >
+                              <Filter className="h-3 w-3 text-electric" />
+                              Solo hoy
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => activity?.triggerRefresh?.()}
+                              disabled={activity?.manualRefreshing}
+                              className="inline-flex items-center gap-1 rounded-lg border border-line bg-surface px-2 py-1 text-[10px] font-semibold text-muted transition hover:border-electric hover:text-electric disabled:opacity-50 cursor-pointer"
+                            >
+                              <RefreshCw className={`h-3 w-3 text-electric ${activity?.manualRefreshing ? 'animate-spin' : ''}`} />
+                              Actualizar
+                            </button>
+                          </div>
                         </div>
                       )
                     })
@@ -491,6 +536,217 @@ export default function PrivateTopbar({ sections = [], active, onChange }) {
           </button>
         </div>
       </div>
+
+      {/* Barra de notificación persistente superior (activa durante la búsqueda y actualizada al finalizar/fallar/cancelar) */}
+      {(() => {
+        const isRunning = Boolean(activity?.hasRunning)
+        const activeItem =
+          activity?.activeActivities?.[0] ||
+          (activity?.runningEspecifica
+            ? activity.runningEspecifica
+            : activity?.runningExploratoria
+              ? activity.runningExploratoria
+              : null)
+        const activeType = activeItem?.type || 'exploratoria'
+        const activeLabel = activeType === 'especifica' ? 'Búsqueda Específica' : 'Búsqueda Exploratoria'
+        const rawNuevos = activeItem?.registrosNuevos ?? 0
+        const meta = activeItem?.metaSolicitada ?? activity?.reservationMeta ?? null
+        const nuevos = meta > 0 ? Math.min(rawNuevos, meta) : rawNuevos
+        const countTag =
+          meta > 0 ? `${nuevos} de ${meta} encontrados` : nuevos > 0 ? `${nuevos} encontrados` : null
+
+        const hasSessionActivity = Boolean(activity?.activities?.length > 0)
+        const hasError = !isRunning && Boolean(activity?.errorMessage)
+        const hasCancelled = !isRunning && !hasError && Boolean(activity?.cancelledMessage)
+        const hasCompleted = !isRunning && !hasError && !hasCancelled && hasSessionActivity && Boolean(activity?.completionMessage)
+        const zeroMatches = hasCompleted && activity?.completionInfo?.entregados === 0
+
+        if (!isRunning && activity?.notificationDismissed) return null
+        if (!isRunning && !hasError && !hasCancelled && !hasCompleted) return null
+
+        if (isRunning) {
+          return (
+            <div
+              id="topbar-persistent-notification"
+              role="status"
+              aria-live="polite"
+              className="border-t border-emerald-500/25 bg-emerald-500/10 backdrop-blur-md"
+            >
+              <div className="container-page flex flex-wrap items-center justify-between gap-2 py-2 text-xs">
+                <div className="flex min-w-0 flex-1 items-start gap-2.5 sm:items-center">
+                  <span className="relative mt-1 flex h-2.5 w-2.5 shrink-0 sm:mt-0">
+                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-80" />
+                    <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-500" />
+                  </span>
+                  <div className="min-w-0 flex-1 leading-snug">
+                    <span className="font-bold text-emerald-700 dark:text-emerald-300">{activeLabel} en curso</span>
+                    {countTag && (
+                      <span className="ml-2 inline-flex items-center rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-200">
+                        {countTag}
+                      </span>
+                    )}
+                    <span className="ml-1.5 text-ink-soft">
+                      · Puede tardar varios minutos. Puedes ir revisando la lista o filtrar por{' '}
+                      <strong className="font-semibold text-ink">Ejecución reciente</strong> /{' '}
+                      <strong className="font-semibold text-ink">Solo hoy</strong>.
+                    </span>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    id="topbar-filter-recent-btn"
+                    onClick={() => handleOpenLiveResults({ tab: activeType, dateFilter: 'ejecucion_reciente' })}
+                    className="inline-flex items-center gap-1 rounded-lg border border-electric/35 bg-surface/90 px-2.5 py-1 text-[11px] font-semibold text-electric transition hover:bg-electric-50 cursor-pointer"
+                  >
+                    <Filter className="h-3 w-3" />
+                    Ejecución reciente
+                  </button>
+                  <button
+                    type="button"
+                    id="topbar-filter-today-btn"
+                    onClick={() => handleOpenLiveResults({ tab: activeType, dateFilter: 'hoy' })}
+                    className="inline-flex items-center gap-1 rounded-lg border border-line bg-surface/90 px-2.5 py-1 text-[11px] font-semibold text-ink transition hover:border-electric hover:text-electric cursor-pointer"
+                  >
+                    <Filter className="h-3 w-3 text-electric" />
+                    Solo hoy
+                  </button>
+                  <button
+                    type="button"
+                    id="topbar-refresh-live-btn"
+                    onClick={() => activity?.triggerRefresh?.()}
+                    disabled={activity?.manualRefreshing}
+                    className="inline-flex items-center gap-1 rounded-lg border border-line bg-surface/90 px-2 py-1 text-[11px] font-semibold text-muted transition hover:border-electric hover:text-electric disabled:opacity-50 cursor-pointer"
+                  >
+                    <RefreshCw className={`h-3 w-3 text-electric ${activity?.manualRefreshing ? 'animate-spin' : ''}`} />
+                    <span className="hidden sm:inline">Actualizar</span>
+                  </button>
+                  <button
+                    type="button"
+                    id="topbar-cancel-search-btn"
+                    onClick={() => handleCancelFromTopbar(activeType)}
+                    disabled={activity?.cancelling}
+                    className="inline-flex items-center gap-1 rounded-lg border border-red-500/35 bg-red-500/10 px-2 py-1 text-[11px] font-semibold text-red-600 transition hover:bg-red-500/20 disabled:opacity-50 dark:text-red-300 cursor-pointer"
+                  >
+                    {activity?.cancelling ? <Loader2 className="h-3 w-3 animate-spin" /> : <XCircle className="h-3 w-3" />}
+                    Cancelar
+                  </button>
+                </div>
+              </div>
+            </div>
+          )
+        }
+
+        if (hasError) {
+          return (
+            <div
+              id="topbar-persistent-notification"
+              role="alert"
+              className="border-t border-red-500/30 bg-red-500/10 backdrop-blur-md"
+            >
+              <div className="container-page flex flex-wrap items-center justify-between gap-2 py-2 text-xs">
+                <div className="flex min-w-0 flex-1 items-center gap-2">
+                  <AlertTriangle className="h-4 w-4 shrink-0 text-red-500" />
+                  <span className="truncate font-semibold text-red-600 dark:text-red-300">
+                    {activity.errorMessage}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => activity?.triggerRefresh?.()}
+                    disabled={activity?.manualRefreshing}
+                    className="inline-flex items-center gap-1 rounded-lg border border-red-500/30 bg-surface/90 px-2.5 py-1 text-[11px] font-semibold text-red-600 transition hover:bg-red-500/15 dark:text-red-200 cursor-pointer"
+                  >
+                    <RefreshCw className={`h-3 w-3 ${activity?.manualRefreshing ? 'animate-spin' : ''}`} />
+                    Actualizar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => activity?.dismissNotification?.()}
+                    aria-label="Cerrar notificación"
+                    className="grid h-6 w-6 place-items-center rounded-md text-red-600/80 transition hover:bg-red-500/15 hover:text-red-600 dark:text-red-300 cursor-pointer"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            </div>
+          )
+        }
+
+        if (hasCancelled) {
+          return (
+            <div
+              id="topbar-persistent-notification"
+              role="status"
+              className="border-t border-amber-500/30 bg-amber-500/10 backdrop-blur-md"
+            >
+              <div className="container-page flex flex-wrap items-center justify-between gap-2 py-2 text-xs">
+                <div className="flex min-w-0 flex-1 items-center gap-2">
+                  <XCircle className="h-4 w-4 shrink-0 text-amber-500" />
+                  <span className="truncate font-semibold text-amber-700 dark:text-amber-300">
+                    {activity.cancelledMessage}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => activity?.dismissNotification?.()}
+                  aria-label="Cerrar notificación"
+                  className="grid h-6 w-6 place-items-center rounded-md text-amber-700/80 transition hover:bg-amber-500/15 hover:text-amber-700 dark:text-amber-300 cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          )
+        }
+
+        return (
+          <div
+            id="topbar-persistent-notification"
+            role="status"
+            className={`border-t backdrop-blur-md ${
+              zeroMatches ? 'border-amber-500/30 bg-amber-500/10' : 'border-emerald-500/30 bg-emerald-500/10'
+            }`}
+          >
+            <div className="container-page flex flex-wrap items-center justify-between gap-2 py-2 text-xs">
+              <div className="flex min-w-0 flex-1 items-center gap-2">
+                {zeroMatches ? (
+                  <Info className="h-4 w-4 shrink-0 text-amber-500" />
+                ) : (
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-500" />
+                )}
+                <span
+                  className={`truncate font-semibold ${
+                    zeroMatches ? 'text-amber-700 dark:text-amber-300' : 'text-emerald-700 dark:text-emerald-300'
+                  }`}
+                >
+                  {activity.completionMessage}
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => handleOpenLiveResults({ dateFilter: 'ejecucion_reciente' })}
+                  className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/30 bg-surface/90 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 transition hover:bg-emerald-500/15 dark:text-emerald-200 cursor-pointer"
+                >
+                  <ArrowDown className="h-3 w-3" />
+                  Ver resultados
+                </button>
+                <button
+                  type="button"
+                  onClick={() => activity?.dismissNotification?.()}
+                  aria-label="Cerrar notificación"
+                  className="grid h-6 w-6 place-items-center rounded-md text-muted transition hover:bg-mist hover:text-ink cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          </div>
+        )
+      })()}
 
       {open && (
         <div className="border-t border-line bg-page lg:hidden animate-pop">

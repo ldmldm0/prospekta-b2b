@@ -135,6 +135,8 @@ export default function DataTable({
   showNewsSoon = false,
   enableResultFilters = false,
   useProspectExportSchema = false,
+  dateFilterValue,
+  onDateFilterChange,
   onFilterCountChange,
   emptyTitle,
   emptySubtitle,
@@ -144,7 +146,9 @@ export default function DataTable({
   const toast = useToast()
 
   const [query, setQuery] = useState('')
-  const [dateFilter, setDateFilter] = useState('todos') // 'todos' | 'ejecucion_reciente' | 'hoy' | '7dias' | 'rango'
+  const [internalDateFilter, setInternalDateFilter] = useState('todos') // 'todos' | 'ejecucion_reciente' | 'hoy' | '7dias' | 'rango'
+  const dateFilter = dateFilterValue !== undefined ? dateFilterValue : internalDateFilter
+  const setDateFilter = onDateFilterChange || setInternalDateFilter
   const [dateFrom, setDateFrom] = useState('')
   const [dateTo, setDateTo] = useState('')
   const [industryFilter, setIndustryFilter] = useState('todas')

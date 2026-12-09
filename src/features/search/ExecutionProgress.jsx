@@ -1,4 +1,4 @@
-import { AlertTriangle, CheckCircle2, Coins, Info, Loader2, RefreshCw, RotateCcw, Sparkles, XCircle } from 'lucide-react'
+import { AlertTriangle, ArrowDown, CheckCircle2, Coins, Filter, Info, Loader2, RefreshCw, RotateCcw, Sparkles, XCircle } from 'lucide-react'
 import { usePreferences } from '../../context/PreferencesContext'
 
 /** Barra de progreso y aviso de procesamiento en tiempo real mientras corre la búsqueda. step: 0..3 */
@@ -15,6 +15,7 @@ export default function ExecutionProgress({
   onRefresh,
   onRetry,
   onCancel,
+  onInspectResults,
 }) {
   const { t } = usePreferences()
   const steps = t('search.progress')
@@ -179,9 +180,57 @@ export default function ExecutionProgress({
         </p>
       )}
       {!done && (
-        <div className="mt-3.5 flex items-start gap-2.5 rounded-xl border border-electric/20 bg-surface/80 px-3.5 py-3 text-xs leading-relaxed text-ink-soft">
-          <Sparkles className="mt-0.5 h-4 w-4 shrink-0 animate-pulse text-electric" />
-          <p>{t('search.processingBanner')}</p>
+        <div className="mt-3.5 space-y-2.5 rounded-xl border border-electric/20 bg-surface/85 px-3.5 py-3 text-xs leading-relaxed text-ink-soft">
+          <div className="flex items-start gap-2.5">
+            <Sparkles className="mt-0.5 h-4 w-4 shrink-0 animate-pulse text-electric" />
+            <p>{t('search.processingBanner')}</p>
+          </div>
+          {(onInspectResults || onRefresh) && (
+            <div className="flex flex-wrap items-center gap-2 pl-6">
+              {onInspectResults && (
+                <>
+                  <button
+                    type="button"
+                    id="progress-view-live-list-btn"
+                    onClick={() => onInspectResults({ dateFilter: null })}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-electric/30 bg-electric/10 px-2.5 py-1 text-[11px] font-semibold text-electric transition hover:bg-electric/20 cursor-pointer"
+                  >
+                    <ArrowDown className="h-3 w-3" />
+                    Ver lista en vivo
+                  </button>
+                  <button
+                    type="button"
+                    id="progress-filter-recent-btn"
+                    onClick={() => onInspectResults({ dateFilter: 'ejecucion_reciente' })}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-mist/70 px-2.5 py-1 text-[11px] font-semibold text-ink transition hover:border-electric hover:text-electric cursor-pointer"
+                  >
+                    <Filter className="h-3 w-3 text-electric" />
+                    Ejecución reciente
+                  </button>
+                  <button
+                    type="button"
+                    id="progress-filter-today-btn"
+                    onClick={() => onInspectResults({ dateFilter: 'hoy' })}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-mist/70 px-2.5 py-1 text-[11px] font-semibold text-ink transition hover:border-electric hover:text-electric cursor-pointer"
+                  >
+                    <Filter className="h-3 w-3 text-electric" />
+                    Solo hoy
+                  </button>
+                </>
+              )}
+              {onRefresh && (
+                <button
+                  type="button"
+                  id="progress-refresh-live-btn"
+                  onClick={() => onRefresh()}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1 text-[11px] font-semibold text-muted transition hover:border-electric hover:text-electric cursor-pointer"
+                >
+                  <RefreshCw className="h-3 w-3" />
+                  Actualizar ahora
+                </button>
+              )}
+            </div>
+          )}
         </div>
       )}
       {done && showSyncNotice && (

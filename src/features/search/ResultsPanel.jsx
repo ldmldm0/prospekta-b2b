@@ -20,6 +20,9 @@ export default function ResultsPanel({
   resultadosLista = [],
   tab,
   onTab,
+  dateFilter = 'todos',
+  onDateFilterChange,
+  isLiveRunning = false,
   removeRows,
   showSyncNotice = false,
   onRefresh,
@@ -60,7 +63,7 @@ export default function ResultsPanel({
     : t('search.results.count', { n: rows.length.toLocaleString(locale) })
 
   return (
-    <section id="results-panel" className="card overflow-hidden scroll-mt-24">
+    <section id="results-panel" className="card overflow-hidden scroll-mt-32">
       {/* Pestañas */}
       <div className="flex gap-1 overflow-x-auto border-b border-line bg-mist/50 p-1.5" role="tablist">
         {tabs.map(({ id, label, icon: Icon }) => {
@@ -95,10 +98,57 @@ export default function ResultsPanel({
             <span id="results-dynamic-badge" className="rounded-full bg-electric-50 px-2.5 py-0.5 font-mono text-xs font-semibold text-electric">
               {badgeText}
             </span>
+            {isLiveRunning && (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-600 dark:text-emerald-300">
+                <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" />
+                Actualizando en vivo…
+              </span>
+            )}
           </div>
           <p className="mt-1 text-xs text-muted">{t('search.results.subtitle')}</p>
         </div>
       </div>
+
+      {isLiveRunning && (
+        <div
+          id="results-live-hint"
+          className="mx-5 mb-4 flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-emerald-500/25 bg-emerald-500/5 px-3.5 py-2.5 text-xs text-ink-soft sm:mx-6"
+          role="status"
+        >
+          <span className="flex items-start gap-2 leading-relaxed">
+            <span className="mt-1.5 h-2 w-2 shrink-0 animate-pulse rounded-full bg-emerald-500" />
+            <span>
+              La búsqueda sigue en curso y los nuevos prospectos aparecen aquí conforme se verifican. Usa{' '}
+              <button
+                type="button"
+                onClick={() => onDateFilterChange?.('ejecucion_reciente')}
+                className="font-semibold text-electric underline decoration-electric/40 underline-offset-2 hover:text-navy dark:hover:text-white cursor-pointer"
+              >
+                Ejecución reciente
+              </button>{' '}
+              o{' '}
+              <button
+                type="button"
+                onClick={() => onDateFilterChange?.('hoy')}
+                className="font-semibold text-electric underline decoration-electric/40 underline-offset-2 hover:text-navy dark:hover:text-white cursor-pointer"
+              >
+                Solo hoy
+              </button>{' '}
+              para enfocarte en los recién cargados.
+            </span>
+          </span>
+          {onRefresh && (
+            <button
+              type="button"
+              onClick={() => onRefresh()}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1 text-[11px] font-semibold text-electric transition hover:border-electric hover:bg-electric-50 cursor-pointer"
+            >
+              <RefreshCw className="h-3 w-3" />
+              {t('dash.refresh')}
+            </button>
+          )}
+        </div>
+      )}
 
       {showSyncNotice && (
         <div
@@ -132,6 +182,8 @@ export default function ResultsPanel({
         showNewsSoon
         enableResultFilters
         useProspectExportSchema
+        dateFilterValue={dateFilter}
+        onDateFilterChange={onDateFilterChange}
         onFilterCountChange={setFilterStats}
         emptyTitle={t('search.results.emptyTitle')}
         emptySubtitle={tab === 'exploratoria' ? t('search.results.emptyExploratoria') : t('search.results.emptyEspecifica')}

@@ -318,7 +318,7 @@ export const translations = {
         '¡Búsqueda completada! Actualizando tus resultados y saldo…',
       ],
       processingBanner:
-        'Tu búsqueda está en proceso (tiempo estimado: 1 a 5 minutos). Te enviaremos una notificación a tu correo electrónico en cuanto finalice.',
+        'Tu búsqueda está en proceso y puede tardar varios minutos. Mientras tanto, puedes ir revisando la lista de resultados o filtrar por "Ejecución reciente" / "Solo hoy" para ver los prospectos que se vayan cargando.',
       syncPendingBanner:
         'Si aún no ves el total de tus prospectos en la tabla, actualiza en unos minutos mientras terminan de sincronizarse.',
       results: {
@@ -853,7 +853,7 @@ export const translations = {
         'Search complete! Refreshing your results and balance…',
       ],
       processingBanner:
-        'Your search is in progress (estimated time: 1 to 5 minutes). We will send an email notification as soon as it finishes.',
+        'Your search is in progress and may take several minutes. Meanwhile, you can review the results list or filter by "Recent run" / "Today only" to see prospects as they load.',
       syncPendingBanner:
         'If you do not yet see all your prospects in the table, refresh in a few minutes while they finish syncing.',
       results: {

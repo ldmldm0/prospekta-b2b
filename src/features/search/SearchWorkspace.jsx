@@ -90,9 +90,55 @@ export default function SearchWorkspace({
   const [stepEsp, setStepEsp] = useState(null)
 
   const [resultsTab, setResultsTab] = useState(() => (activity?.runningEspecifica ? 'especifica' : 'exploratoria'))
+  const [resultsDateFilters, setResultsDateFilters] = useState({ exploratoria: 'todos', especifica: 'todos' })
   const [followUpSyncing, setFollowUpSyncing] = useState(false)
   const followUpTimers = useRef([])
   const abortControllerRef = useRef(null)
+  const lastFilterSeqRef = useRef(0)
+
+  const handleInspectLiveResults = useCallback(
+    ({ tab = null, dateFilter = null } = {}) => {
+      const targetTab =
+        tab === 'especifica' || tab === 'exploratoria'
+          ? tab
+          : activity?.runningEspecifica
+            ? 'especifica'
+            : activity?.runningExploratoria
+              ? 'exploratoria'
+              : mode
+      setResultsTab(targetTab)
+      if (dateFilter) {
+        setResultsDateFilters((prev) => ({ ...prev, [targetTab]: dateFilter }))
+      }
+      refreshData?.()
+      setTimeout(() => {
+        document.getElementById('results-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      }, 80)
+    },
+    [activity?.runningEspecifica, activity?.runningExploratoria, mode, refreshData],
+  )
+
+  useEffect(() => {
+    const cmd = activity?.resultsFilterCommand
+    if (!cmd || !cmd.seq || cmd.seq === lastFilterSeqRef.current) return
+    lastFilterSeqRef.current = cmd.seq
+    const targetTab =
+      cmd.tab === 'especifica' || cmd.tab === 'exploratoria'
+        ? cmd.tab
+        : activity?.runningEspecifica
+          ? 'especifica'
+          : activity?.runningExploratoria
+            ? 'exploratoria'
+            : resultsTab
+    setResultsTab(targetTab)
+    if (cmd.dateFilter) {
+      setResultsDateFilters((prev) => ({ ...prev, [targetTab]: cmd.dateFilter }))
+    }
+    refreshData?.()
+    setTimeout(() => {
+      document.getElementById('results-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }, 100)
+  }, [activity?.resultsFilterCommand, activity?.runningEspecifica, activity?.runningExploratoria, resultsTab, refreshData])
 
   useEffect(
     () => () => {
@@ -635,6 +681,7 @@ export default function SearchWorkspace({
             onRefresh={refreshData}
             onRetry={isExp ? startExploratoria : startEspecifica}
             onCancel={handleCancelSearch}
+            onInspectResults={handleInspectLiveResults}
           />
         )}
       </section>
@@ -644,6 +691,14 @@ export default function SearchWorkspace({
         resultadosLista={resultadosLista}
         tab={resultsTab}
         onTab={setResultsTab}
+        dateFilter={resultsDateFilters[resultsTab] || 'todos'}
+        onDateFilterChange={(val) =>
+          setResultsDateFilters((prev) => ({
+            ...prev,
+            [resultsTab]: val,
+          }))
+        }
+        isLiveRunning={resultsTab === 'especifica' ? isRunningEsp : isRunningExp}
         removeRows={removeRows}
         showSyncNotice={showSyncNotice}
         onRefresh={refreshData}
