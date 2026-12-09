@@ -73,8 +73,12 @@ export const SIZES = [
   opt('1 a 10 emp.', '1 – 10 emp.'),
 ]
 
-/** 14 áreas funcionales. */
+/** Cantidad de áreas principales visibles por defecto antes del desplegable. */
+export const PRIMARY_AREAS_COUNT = 14
+
+/** 34 áreas funcionales (14 principales + 20 adicionales desplegables). */
 export const AREAS = [
+  // 14 principales (visibles por defecto)
   opt('Dirección general', 'General Management'),
   opt('Comercial / Ventas', 'Sales'),
   opt('Marketing', 'Marketing'),
@@ -89,16 +93,48 @@ export const AREAS = [
   opt('Jurídica', 'Legal'),
   opt('Servicio al cliente', 'Customer Service'),
   opt('Ingeniería y Diseño', 'Engineering & Design'),
+  // 20 áreas adicionales (desplegables)
+  opt('Operaciones', 'Operations'),
+  opt('Cadena de Suministro / Supply Chain', 'Supply Chain'),
+  opt('Mantenimiento / Planta', 'Maintenance / Plant'),
+  opt('Seguridad y Salud en el Trabajo (SST / HSE)', 'Occupational Health & Safety (OHS / HSE)'),
+  opt('Comercio Exterior / Importaciones y Exportaciones', 'Foreign Trade / Import & Export'),
+  opt('Desarrollo de Negocios / Alianzas', 'Business Development / Partnerships'),
+  opt('Estrategia / Expansión Corporativa', 'Strategy / Corporate Expansion'),
+  opt('Producto / Innovación / I+D', 'Product / Innovation / R&D'),
+  opt('Datos / Analítica / BI', 'Data / Analytics / BI'),
+  opt('Ciberseguridad / Infraestructura', 'Cybersecurity / Infrastructure'),
+  opt('Contabilidad / Auditoría / Impuestos', 'Accounting / Audit / Tax'),
+  opt('Tesorería / Crédito y Cartera', 'Treasury / Credit & Collections'),
+  opt('Administración / Servicios Generales / Facilities', 'Administration / General Services / Facilities'),
+  opt('Proyectos / PMO', 'Projects / PMO'),
+  opt('Sostenibilidad / ESG / Medio Ambiente', 'Sustainability / ESG / Environment'),
+  opt('Cumplimiento / Asuntos Regulatorios (Compliance)', 'Compliance / Regulatory Affairs'),
+  opt('Relaciones Públicas / Asuntos Corporativos', 'Public Relations / Corporate Affairs'),
+  opt('E-commerce / Trade Marketing', 'E-commerce / Trade Marketing'),
+  opt('Postventa / Customer Success', 'After-Sales / Customer Success'),
+  opt('Dirección Médica / Área Clínica', 'Medical Management / Clinical Area'),
 ]
 
-/** 6 niveles jerárquicos. */
+/** Cantidad de niveles jerárquicos principales visibles por defecto antes del desplegable. */
+export const PRIMARY_LEVELS_COUNT = 6
+
+/** 12 niveles jerárquicos (6 principales + 6 adicionales desplegables). */
 export const LEVELS = [
+  // 6 principales (visibles por defecto)
   opt('Propietario / CEO', 'Owner / CEO'),
   opt('Vicepresidente', 'Vice President'),
   opt('Gerente / Director', 'Manager / Director'),
   opt('Jefe / Coordinador', 'Head / Coordinator'),
   opt('Analista / Especialista', 'Analyst / Specialist'),
   opt('Asistente / Auxiliar', 'Assistant'),
+  // 6 niveles adicionales (desplegables)
+  opt('Socio / Fundador / Junta Directiva', 'Partner / Founder / Board'),
+  opt('C-Level (CFO / CTO / COO / CMO / CIO)', 'C-Level (CFO / CTO / COO / CMO / CIO)'),
+  opt('Subgerente / Subdirector', 'Deputy Manager / Associate Director'),
+  opt('Superintendente / Jefe de Planta', 'Superintendent / Plant Manager'),
+  opt('Supervisor / Líder de Equipo / Encargado', 'Supervisor / Team Lead'),
+  opt('Consultor / Asesor / Auditor', 'Consultant / Advisor / Auditor'),
 ]
 
 export const QUANTITIES = [
