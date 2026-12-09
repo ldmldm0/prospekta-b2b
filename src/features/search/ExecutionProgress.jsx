@@ -1,4 +1,4 @@
-import { AlertTriangle, CheckCircle2, Coins, Info, RefreshCw, RotateCcw, Sparkles } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, Coins, Info, Loader2, RefreshCw, RotateCcw, Sparkles, XCircle } from 'lucide-react'
 import { usePreferences } from '../../context/PreferencesContext'
 
 /** Barra de progreso y aviso de procesamiento en tiempo real mientras corre la búsqueda. step: 0..3 */
@@ -9,15 +9,19 @@ export default function ExecutionProgress({
   completionMessage = null,
   completedFoundCount = null,
   errorMessage = null,
+  cancelledMessage = null,
+  cancelling = false,
   showSyncNotice = false,
   onRefresh,
   onRetry,
+  onCancel,
 }) {
   const { t } = usePreferences()
   const steps = t('search.progress')
   const safeStep = step === null || step === undefined ? 0 : step
   const hasError = !running && Boolean(errorMessage)
-  const done = !running && !hasError && (safeStep >= steps.length - 1 || Boolean(completionMessage))
+  const isCancelled = !running && !hasError && Boolean(cancelledMessage)
+  const done = !running && !hasError && !isCancelled && (safeStep >= steps.length - 1 || Boolean(completionMessage))
   const zeroMatches = done && completedFoundCount === 0
   const rawNuevos = liveActivity?.registrosNuevos ?? 0
   const meta = liveActivity?.metaSolicitada
@@ -66,6 +70,39 @@ export default function ExecutionProgress({
     )
   }
 
+  if (isCancelled) {
+    return (
+      <div
+        id="search-cancelled-alert"
+        className="mt-6 flex flex-wrap items-start justify-between gap-3 rounded-2xl border border-amber-500/35 bg-amber-500/10 p-4 sm:p-5 animate-pop"
+        role="status"
+      >
+        <div className="flex min-w-0 flex-1 items-start gap-3">
+          <XCircle className="mt-0.5 h-5 w-5 shrink-0 text-amber-500" />
+          <div className="min-w-0 flex-1">
+            <p className="text-xs font-bold text-amber-700 dark:text-amber-300">
+              Búsqueda cancelada
+            </p>
+            <p className="mt-1 text-xs leading-relaxed text-amber-700/90 dark:text-amber-200/90">
+              {cancelledMessage}
+            </p>
+          </div>
+        </div>
+        {onRetry && (
+          <button
+            type="button"
+            id="search-retry-cancelled-btn"
+            onClick={() => onRetry()}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-amber-500/35 bg-amber-500/15 px-3 py-1.5 text-xs font-semibold text-amber-700 transition hover:bg-amber-500/25 dark:text-amber-200 cursor-pointer"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            Buscar nuevamente
+          </button>
+        )}
+      </div>
+    )
+  }
+
   return (
     <div
       className={`mt-6 rounded-2xl border p-4 sm:p-5 animate-pop ${
@@ -91,7 +128,15 @@ export default function ExecutionProgress({
                 <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-80" />
                 <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-500" />
               </span>
-              <span>Búsqueda en curso · Verificando prospectos...</span>
+              <span>
+                Búsqueda en curso
+                {liveActivity?.type === 'especifica'
+                  ? ' (Específica)'
+                  : liveActivity?.type === 'exploratoria'
+                    ? ' (Exploratoria)'
+                    : ''}{' '}
+                · Verificando prospectos...
+              </span>
               {liveCountBadge && (
                 <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-bold text-emerald-600 dark:text-emerald-300">
                   {liveCountBadge}
@@ -100,7 +145,21 @@ export default function ExecutionProgress({
             </>
           )}
         </span>
-        <span className="font-mono text-muted">{done ? '100%' : `${pct}%`}</span>
+        <div className="flex items-center gap-2.5">
+          {!done && onCancel && (
+            <button
+              type="button"
+              id="progress-cancel-search-btn"
+              onClick={() => onCancel()}
+              disabled={cancelling}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/35 bg-red-500/10 px-2.5 py-1 text-[11px] font-semibold text-red-600 transition hover:bg-red-500/20 disabled:opacity-50 dark:text-red-300 cursor-pointer"
+            >
+              {cancelling ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <XCircle className="h-3.5 w-3.5" />}
+              {cancelling ? 'Cancelando…' : 'Cancelar'}
+            </button>
+          )}
+          <span className="font-mono text-muted">{done ? '100%' : `${pct}%`}</span>
+        </div>
       </div>
       <div className="h-2 w-full overflow-hidden rounded-full bg-line">
         <div

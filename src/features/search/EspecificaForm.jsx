@@ -17,6 +17,8 @@ export default function EspecificaForm({
   onAddCompanies,
   onDeleteCompanies,
   savingCompanies,
+  selectedCompanyKeys,
+  onSelectedCompanyKeysChange,
 }) {
   const { t } = usePreferences()
   const set = (k) => (v) => onChange((prev) => ({ ...prev, [k]: v }))
@@ -35,6 +37,8 @@ export default function EspecificaForm({
         onAddCompanies={onAddCompanies}
         onDeleteCompanies={onDeleteCompanies}
         savingCompanies={savingCompanies}
+        selectedCompanyKeys={selectedCompanyKeys}
+        onSelectedCompanyKeysChange={onSelectedCompanyKeysChange}
       />
 
       <div className="border-t border-line pt-7">

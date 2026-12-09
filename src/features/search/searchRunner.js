@@ -39,7 +39,7 @@ export function buildExploratoriaPayload({ usuario, lang, exploratoria }) {
   }
 }
 
-export function buildEspecificaPayload({ usuario, lang, especifica, companies, files }) {
+export function buildEspecificaPayload({ usuario, lang, especifica, companies, files, includeProcessed = false }) {
   const id_cliente = toClientEmailId(usuario?.email || usuario?.id_cliente)
   return {
     id_cliente,
@@ -55,6 +55,7 @@ export function buildEspecificaPayload({ usuario, lang, especifica, companies, f
       sitio_web: c.dominio_web || '',
     })),
     archivos: (files || []).map(({ name, type, content }) => ({ name, type, content })),
+    incluir_procesadas: Boolean(includeProcessed),
     perfil: '',
     paises: normalizeCountriesPayload(especifica.paises),
     tamanos: normalizeSizesPayload(especifica.tamanos),
@@ -67,13 +68,16 @@ export function buildEspecificaPayload({ usuario, lang, especifica, companies, f
 /**
  * Ejecuta la búsqueda real contra n8n.
  * Avanza la barra de progreso de la pestaña correspondiente mientras espera la respuesta del servidor.
+ * Acepta `signal` únicamente para cancelación manual del usuario (sin timeouts cortos automáticos).
  */
-export async function runSearch(mode, payload, { onStep }) {
+export async function runSearch(mode, payload, { onStep, signal } = {}) {
   let i = 0
-  onStep(0)
-  const timer = setInterval(() => onStep(Math.min(++i, 2)), 2500)
+  onStep?.(0)
+  const timer = setInterval(() => onStep?.(Math.min(++i, 2)), 2500)
   try {
-    return await (mode === 'exploratoria' ? searchApi.exploratoria(payload) : searchApi.especifica(payload))
+    return await (mode === 'exploratoria'
+      ? searchApi.exploratoria(payload, { signal })
+      : searchApi.especifica(payload, { signal }))
   } finally {
     clearInterval(timer)
   }

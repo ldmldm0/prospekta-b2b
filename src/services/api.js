@@ -124,10 +124,10 @@ const SEARCH_INTERRUPTED_ERRORS = {
  *   `status: "error"`, `estado_busqueda: "error"`), lanza `ApiError` para que la UI detenga la carga
  *   y notifique de inmediato al usuario.
  */
-async function callSearchEndpoint(directUrl, payload, lang = 'es') {
+async function callSearchEndpoint(directUrl, payload, lang = 'es', { signal } = {}) {
   const interruptedMsg = SEARCH_INTERRUPTED_ERRORS[lang] || SEARCH_INTERRUPTED_ERRORS.es
   try {
-    const res = await postToN8n(directUrl, payload ?? {})
+    const res = await postToN8n(directUrl, payload ?? {}, { signal })
     const text = await res.text()
     let data = {}
     if (text) {
@@ -164,6 +164,12 @@ async function callSearchEndpoint(directUrl, payload, lang = 'es') {
     touchActiveSession()
     return data
   } catch (err) {
+    if (err?.name === 'AbortError' || signal?.aborted) {
+      throw new ApiError('Búsqueda cancelada por el usuario.', {
+        status: 0,
+        code: 'cancelled',
+      })
+    }
     if (err instanceof ApiError) throw err
     throw new ApiError(interruptedMsg, {
       status: 0,
@@ -495,20 +501,47 @@ export const clientApi = {
 }
 
 export const searchApi = {
-  /** POST EXPLORATORIA_URL sin AbortController ni timeout corto (permite hasta 10 minutos). */
-  exploratoria: (payload) =>
+  /** POST EXPLORATORIA_URL sin timeout corto artificial (acepta `signal` solo para cancelación manual). */
+  exploratoria: (payload, { signal } = {}) =>
     callSearchEndpoint(
       EXPLORATORIA_URL,
       { ...payload, id_cliente: toClientEmailId(payload?.id_cliente || payload?.email) },
       payload?.idioma || 'es',
+      { signal },
     ),
-  /** POST ESPECIFICA_URL sin AbortController ni timeout corto (permite hasta 10 minutos). */
-  especifica: (payload) =>
+  /** POST ESPECIFICA_URL sin timeout corto artificial (acepta `signal` solo para cancelación manual). */
+  especifica: (payload, { signal } = {}) =>
     callSearchEndpoint(
       ESPECIFICA_URL,
       { ...payload, id_cliente: toClientEmailId(payload?.id_cliente || payload?.email) },
       payload?.idioma || 'es',
+      { signal },
     ),
+  /** Envía señal de cancelación a n8n / BD sin bloquear la detención inmediata en el navegador. */
+  cancelar: async (id_cliente, tipo = 'exploratoria') => {
+    const cleanId = toClientEmailId(id_cliente)
+    if (!cleanId) return { ok: false }
+    const cancelUrl = WEBHOOKS.CANCELAR_BUSQUEDA_WEBHOOK
+    const payload = {
+      accion: 'cancelar_busqueda',
+      id_cliente: cleanId,
+      email: cleanId,
+      tipo: tipo === 'especifica' ? 'especifica' : 'exploratoria',
+      estado_busqueda: 'cancelado',
+    }
+    try {
+      const controller = new AbortController()
+      const timer = setTimeout(() => controller.abort(), 8000)
+      try {
+        await postToN8n(cancelUrl, payload, { signal: controller.signal })
+      } finally {
+        clearTimeout(timer)
+      }
+      return { ok: true }
+    } catch {
+      return { ok: false }
+    }
+  },
 }
 
 export const resultsApi = {

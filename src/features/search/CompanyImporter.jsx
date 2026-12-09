@@ -27,6 +27,8 @@ export default function CompanyImporter({
   onAddCompanies,
   onDeleteCompanies,
   savingCompanies = false,
+  selectedCompanyKeys,
+  onSelectedCompanyKeysChange,
 }) {
   const { t, lang } = usePreferences()
   const toast = useToast()
@@ -256,7 +258,13 @@ export default function CompanyImporter({
       )}
 
       {/* Tabla persistente y paginada "Mis Empresas Cargadas" */}
-      <LoadedCompaniesTable companies={companies} onDeleteCompanies={onDeleteCompanies} saving={savingCompanies} />
+      <LoadedCompaniesTable
+        companies={companies}
+        onDeleteCompanies={onDeleteCompanies}
+        saving={savingCompanies}
+        selectedKeys={selectedCompanyKeys}
+        onSelectedKeysChange={onSelectedCompanyKeysChange}
+      />
     </div>
   )
 }

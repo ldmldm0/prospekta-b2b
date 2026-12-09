@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { Activity, AlertTriangle, Bell, CheckCircle2, Coins, LayoutDashboard, LogOut, Menu, PlusCircle, RefreshCw, Search, ShieldCheck, X } from 'lucide-react'
+import { Activity, AlertTriangle, Bell, CheckCircle2, Coins, LayoutDashboard, Loader2, LogOut, Menu, PlusCircle, RefreshCw, Search, ShieldCheck, X, XCircle } from 'lucide-react'
 import Logo from '../brand/Logo'
 import { LanguageToggle, MobilePreferences, ThemeToggle } from '../ui/PreferenceToggles'
+import { useToast } from '../ui/Toast'
 import { useActivity } from '../../context/ActivityContext'
 import { useAuth } from '../../context/AuthContext'
 import { usePreferences } from '../../context/PreferencesContext'
@@ -19,9 +20,17 @@ export default function PrivateTopbar({ sections = [], active, onChange }) {
   const { t, locale } = usePreferences()
   const { openRequestAccess } = usePublicModals()
   const { path, navigate } = useRouter()
+  const toast = useToast()
   const [open, setOpen] = useState(false)
   const [activityOpen, setActivityOpen] = useState(false)
   const activityRef = useRef(null)
+
+  const handleCancelFromTopbar = async (type) => {
+    const res = await activity?.cancelActiveSearch?.({ type })
+    if (res?.cancelled) {
+      toast(res.message || 'Búsqueda cancelada por el usuario.', 'info')
+    }
+  }
 
   useEffect(() => {
     if (!activityOpen) return undefined
@@ -231,7 +240,9 @@ export default function PrivateTopbar({ sections = [], active, onChange }) {
                           ? 'text-emerald-500'
                           : activity?.errorMessage || activity?.activities?.[0]?.status === 'error'
                             ? 'text-red-500'
-                            : 'text-electric'
+                            : activity?.cancelledMessage
+                              ? 'text-amber-500'
+                              : 'text-electric'
                       }`}
                     />
                     <span className="text-xs font-bold text-ink">Actividad en Vivo</span>
@@ -242,16 +253,20 @@ export default function PrivateTopbar({ sections = [], active, onChange }) {
                         ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-300'
                         : activity?.errorMessage || activity?.activities?.[0]?.status === 'error'
                           ? 'bg-red-500/10 text-red-500 dark:text-red-300'
-                          : 'bg-mist text-muted'
+                          : activity?.cancelledMessage
+                            ? 'bg-amber-500/15 text-amber-600 dark:text-amber-300'
+                            : 'bg-mist text-muted'
                     }`}
                   >
                     {activity?.hasRunning
                       ? 'En curso'
                       : activity?.errorMessage || activity?.activities?.[0]?.status === 'error'
                         ? 'Error en ejecución'
-                        : activity?.completionMessage || activity?.activities?.some((a) => a.status === 'completed')
-                          ? 'Búsqueda finalizada'
-                          : 'Inactivo'}
+                        : activity?.cancelledMessage
+                          ? 'Cancelada'
+                          : activity?.completionMessage || activity?.activities?.some((a) => a.status === 'completed')
+                            ? 'Búsqueda finalizada'
+                            : 'Inactivo'}
                   </span>
                 </div>
 
@@ -278,11 +293,23 @@ export default function PrivateTopbar({ sections = [], active, onChange }) {
                           key={item.id}
                           className="rounded-xl border border-emerald-500/25 bg-emerald-500/5 p-3"
                         >
-                          <div className="flex items-center gap-2">
-                            <span className="h-2.5 w-2.5 shrink-0 animate-pulse rounded-full bg-emerald-500" />
-                            <p className="text-xs font-bold text-ink">
-                              Búsqueda en curso · Verificando prospectos...
-                            </p>
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex min-w-0 items-center gap-2">
+                              <span className="h-2.5 w-2.5 shrink-0 animate-pulse rounded-full bg-emerald-500" />
+                              <p className="truncate text-xs font-bold text-ink">
+                                {isExp ? 'Búsqueda Exploratoria' : 'Búsqueda Específica'}
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              id="popover-cancel-search-btn"
+                              onClick={() => handleCancelFromTopbar(item.type)}
+                              disabled={activity?.cancelling}
+                              className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-red-500/35 bg-red-500/10 px-2 py-0.5 text-[10px] font-semibold text-red-600 transition hover:bg-red-500/20 disabled:opacity-50 dark:text-red-300 cursor-pointer"
+                            >
+                              {activity?.cancelling ? <Loader2 className="h-3 w-3 animate-spin" /> : <XCircle className="h-3 w-3" />}
+                              Cancelar
+                            </button>
                           </div>
                           {(meta > 0 || nuevos > 0) && (
                             <div className="mt-2 pl-4">
@@ -337,6 +364,31 @@ export default function PrivateTopbar({ sections = [], active, onChange }) {
                           </p>
                         </div>
                       ))}
+                      <button
+                        type="button"
+                        id="activity-refresh-now"
+                        onClick={() => activity?.triggerRefresh?.()}
+                        disabled={activity?.manualRefreshing}
+                        className="btn btn-ghost btn-sm h-8 w-full justify-center text-xs"
+                      >
+                        <RefreshCw className={`h-3.5 w-3.5 text-electric ${activity?.manualRefreshing ? 'animate-spin' : ''}`} />
+                        Actualizar datos ahora
+                      </button>
+                    </div>
+                  ) : activity?.cancelledMessage ? (
+                    <div className="space-y-2">
+                      <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3" role="status">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="flex items-center gap-1.5 text-xs font-bold text-amber-700 dark:text-amber-300">
+                            <XCircle className="h-3.5 w-3.5 shrink-0" />
+                            Búsqueda cancelada
+                          </span>
+                          <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-200">
+                            Detenida
+                          </span>
+                        </div>
+                        <p className="mt-1.5 text-[11px] leading-relaxed text-ink">{activity.cancelledMessage}</p>
+                      </div>
                       <button
                         type="button"
                         id="activity-refresh-now"

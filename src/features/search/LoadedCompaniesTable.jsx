@@ -10,14 +10,29 @@ const PAGE_SIZES = [10, 25, 50, 100]
  * filtro por estado (Todas, Pendientes, Procesadas),
  * selección individual / Seleccionar todo y eliminación en lote.
  */
-export default function LoadedCompaniesTable({ companies = [], onDeleteCompanies, saving = false }) {
+export default function LoadedCompaniesTable({
+  companies = [],
+  onDeleteCompanies,
+  saving = false,
+  selectedKeys: controlledSelectedKeys,
+  onSelectedKeysChange,
+}) {
   const { t, locale } = usePreferences()
   const [query, setQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState('todas') // todas | pendiente | procesada
   const [pageSize, setPageSize] = useState(25)
   const [page, setPage] = useState(1)
-  const [selectedKeys, setSelectedKeys] = useState(() => new Set())
+  const [internalSelectedKeys, setInternalSelectedKeys] = useState(() => new Set())
   const [deletingKeys, setDeletingKeys] = useState(() => new Set())
+
+  const selectedKeys = controlledSelectedKeys ?? internalSelectedKeys
+  const updateSelectedKeys = (updater) => {
+    if (typeof onSelectedKeysChange === 'function') {
+      onSelectedKeysChange((prev) => updater(prev instanceof Set ? prev : new Set()))
+    } else {
+      setInternalSelectedKeys((prev) => updater(prev))
+    }
+  }
 
   const validCompanies = useMemo(
     () => (Array.isArray(companies) ? companies.filter((c) => c && c.id !== null && c.id !== undefined && String(c.id).trim() !== '') : []),
@@ -59,7 +74,7 @@ export default function LoadedCompaniesTable({ companies = [], onDeleteCompanies
   const allFilteredSelected = filteredKeys.length > 0 && selectedFiltered.length === filteredKeys.length
 
   const toggleAll = () => {
-    setSelectedKeys((prev) => {
+    updateSelectedKeys((prev) => {
       const next = new Set(prev)
       if (allFilteredSelected) filteredKeys.forEach((k) => next.delete(k))
       else filteredKeys.forEach((k) => next.add(k))
@@ -68,7 +83,7 @@ export default function LoadedCompaniesTable({ companies = [], onDeleteCompanies
   }
 
   const toggleRow = (key) => {
-    setSelectedKeys((prev) => {
+    updateSelectedKeys((prev) => {
       const next = new Set(prev)
       if (next.has(key)) next.delete(key)
       else next.add(key)
@@ -86,7 +101,7 @@ export default function LoadedCompaniesTable({ companies = [], onDeleteCompanies
     })
     try {
       await onDeleteCompanies(items)
-      setSelectedKeys((prev) => {
+      updateSelectedKeys((prev) => {
         const next = new Set(prev)
         keys.forEach((k) => next.delete(k))
         return next

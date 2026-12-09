@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { Check, Coins, Compass, Globe2, Loader2, Rocket, Target } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { AlertTriangle, Check, Coins, Compass, Globe2, Loader2, Rocket, Target, XCircle } from 'lucide-react'
 import { createDefaultEspecifica, createDefaultExploratoria } from '../../config/searchOptions'
-import { buildCompletionMessage, parseCompletionStatus, SEARCH_ERROR_ALERT_MSG, useActivity } from '../../context/ActivityContext'
+import { buildCompletionMessage, parseCompletionStatus, SEARCH_CANCELLED_MSG, SEARCH_ERROR_ALERT_MSG, useActivity } from '../../context/ActivityContext'
 import { useAuth } from '../../context/AuthContext'
 import { usePreferences } from '../../context/PreferencesContext'
 import { useToast } from '../../components/ui/Toast'
@@ -14,6 +14,11 @@ import ResultsPanel from './ResultsPanel'
 import { buildEspecificaPayload, buildExploratoriaPayload, runSearch } from './searchRunner'
 
 const MODE_ICONS = { exploratoria: Globe2, especifica: Target }
+
+const isCompanyProcessed = (c) => {
+  const st = String(c?.estado || '').trim().toLowerCase()
+  return st === 'procesada' || st === 'procesado' || st === 'processed'
+}
 
 /** Cuenta cuántos registros nuevos aparecieron respecto a los IDs/conteo previos a la búsqueda. */
 function countNewResultRows(freshList = [], baselineIds = [], baselineCount = 0) {
@@ -50,7 +55,7 @@ function extractResponseFoundCount(res) {
 
 /**
  * Buscador B2B con estados 100% independientes entre Búsqueda Exploratoria y Búsqueda Específica.
- * Al finalizar cualquier búsqueda (exitosa, sin coincidencias o con error/corte), valida respuesta,
+ * Al finalizar cualquier búsqueda (exitosa, sin coincidencias, cancelada o con error/corte), valida respuesta,
  * `estado_busqueda` y `resultados_lista` / `historial_exploratorio` para actualizar créditos, tablas y avisos.
  */
 export default function SearchWorkspace({
@@ -69,7 +74,7 @@ export default function SearchWorkspace({
   const { t, lang, locale } = usePreferences()
   const toast = useToast()
 
-  const [mode, setMode] = useState('exploratoria')
+  const [mode, setMode] = useState(() => (activity?.runningEspecifica ? 'especifica' : 'exploratoria'))
 
   // Estados 100% separados para cada tipo de búsqueda
   const [exploratoria, setExploratoria] = useState(createDefaultExploratoria)
@@ -78,19 +83,38 @@ export default function SearchWorkspace({
 
   const [especifica, setEspecifica] = useState(createDefaultEspecifica)
   const [filesEsp, setFilesEsp] = useState([])
+  const [includeProcessedEsp, setIncludeProcessedEsp] = useState(false)
+  const [selectedCompanyKeys, setSelectedCompanyKeys] = useState(() => new Set())
+  const [processedNotice, setProcessedNotice] = useState('')
   const [runningEsp, setRunningEsp] = useState(false)
   const [stepEsp, setStepEsp] = useState(null)
 
-  const [resultsTab, setResultsTab] = useState('exploratoria')
+  const [resultsTab, setResultsTab] = useState(() => (activity?.runningEspecifica ? 'especifica' : 'exploratoria'))
   const [followUpSyncing, setFollowUpSyncing] = useState(false)
   const followUpTimers = useRef([])
+  const abortControllerRef = useRef(null)
 
   useEffect(
     () => () => {
       followUpTimers.current.forEach(clearTimeout)
+      abortControllerRef.current?.abort()
     },
     [],
   )
+
+  useEffect(() => {
+    if (!activity?.registerAbortHandler) return undefined
+    return activity.registerAbortHandler(() => {
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort()
+        abortControllerRef.current = null
+      }
+      setRunningExp(false)
+      setRunningEsp(false)
+      setStepExp(null)
+      setStepEsp(null)
+    })
+  }, [activity])
 
   const scheduleFollowUpRefresh = () => {
     followUpTimers.current.forEach(clearTimeout)
@@ -124,6 +148,7 @@ export default function SearchWorkspace({
     baselineIds,
     baselineCount,
     requestedMeta,
+    companiesSent = [],
     setStepFn,
   }) => {
     const rawEstado = String(freshData?.estado_busqueda ?? res?.estado_busqueda ?? '').trim().toLowerCase()
@@ -142,8 +167,8 @@ export default function SearchWorkspace({
     const pedidos = parsedCompletion?.pedidos ?? requestedMeta ?? null
     const completionMsg = parsedCompletion?.message || buildCompletionMessage({ entregados, pedidos })
 
-    if (searchMode === 'especifica') {
-      markCompaniesProcessed?.(empresasCliente)
+    if (searchMode === 'especifica' && companiesSent.length > 0) {
+      markCompaniesProcessed?.(companiesSent)
     }
 
     setStepFn(3)
@@ -169,11 +194,34 @@ export default function SearchWorkspace({
    */
   const executeSearch = async (searchMode) => {
     const isExploratory = searchMode === 'exploratoria'
+    setProcessedNotice('')
 
-    if (!isExploratory && !empresasCliente.length && !filesEsp.length) {
-      toast(t('search.toast.noCompanies'), 'error')
-      return
+    let companiesToSearch = []
+    if (!isExploratory) {
+      if (!empresasCliente.length && !filesEsp.length) {
+        toast(t('search.toast.noCompanies'), 'error')
+        return
+      }
+      const selectedCompanies =
+        selectedCompanyKeys.size > 0 ? empresasCliente.filter((c) => selectedCompanyKeys.has(c.key)) : []
+      const basePool = selectedCompanies.length > 0 ? selectedCompanies : empresasCliente
+
+      if (includeProcessedEsp) {
+        companiesToSearch = basePool
+      } else {
+        companiesToSearch = basePool.filter((c) => !isCompanyProcessed(c))
+        if (companiesToSearch.length === 0 && !filesEsp.length) {
+          const msg =
+            selectedCompanies.length > 0
+              ? 'Las empresas seleccionadas ya fueron procesadas. Marca la casilla "Incluir empresas ya procesadas" si deseas volver a buscarlas.'
+              : 'Todas las empresas cargadas ya están en estado "Procesado". Marca la casilla "Incluir empresas ya procesadas" si deseas volver a buscarlas.'
+          setProcessedNotice(msg)
+          toast(msg, 'info')
+          return
+        }
+      }
     }
+
     if ((usuario?.saldo_creditos ?? 0) <= 0) {
       toast(t('search.toast.noCredits'), 'error')
       return
@@ -198,6 +246,9 @@ export default function SearchWorkspace({
         ? requestedNum
         : null
 
+    const controller = new AbortController()
+    abortControllerRef.current = controller
+
     setRunning(true)
     const activityId = activity?.startActivity(searchMode, {
       baselineCount,
@@ -213,18 +264,30 @@ export default function SearchWorkspace({
             usuario,
             lang,
             especifica,
-            companies: empresasCliente,
+            companies: companiesToSearch,
             files: filesEsp,
+            includeProcessed: includeProcessedEsp,
           })
 
-      const res = await runSearch(searchMode, payload, { onStep: setStep })
+      const res = await runSearch(searchMode, payload, {
+        onStep: setStep,
+        signal: controller.signal,
+      })
+
+      if (controller.signal.aborted) return
+
       syncImmediateCredits(res)
 
       const freshData = await refreshData().catch(() => null)
+      if (controller.signal.aborted) return
+
       const dbEstado = String(freshData?.estado_busqueda ?? res?.estado_busqueda ?? '')
         .trim()
         .toLowerCase()
 
+      if (dbEstado === 'cancelado' || dbEstado === 'cancelada' || dbEstado === 'cancelled') {
+        return
+      }
       if (dbEstado === 'error' || dbEstado.startsWith('error:')) {
         throw new Error(SEARCH_ERROR_ALERT_MSG)
       }
@@ -237,13 +300,21 @@ export default function SearchWorkspace({
         baselineIds,
         baselineCount,
         requestedMeta,
+        companiesSent: companiesToSearch,
         setStepFn: setStep,
       })
     } catch (err) {
       setStep(null)
+      if (err?.code === 'cancelled' || controller.signal.aborted) {
+        return
+      }
       // Validar estado real en BD (estado_busqueda y resultados_lista / historial_exploratorio) antes de reportar error
       const freshData = await refreshData().catch(() => null)
       const dbEstado = String(freshData?.estado_busqueda ?? '').trim().toLowerCase()
+
+      if (dbEstado === 'cancelado' || dbEstado === 'cancelada' || dbEstado === 'cancelled') {
+        return
+      }
 
       if (dbEstado.startsWith('completado')) {
         finalizeSearchSuccess({
@@ -254,6 +325,7 @@ export default function SearchWorkspace({
           baselineIds,
           baselineCount,
           requestedMeta,
+          companiesSent: companiesToSearch,
           setStepFn: setStep,
         })
       } else {
@@ -265,6 +337,9 @@ export default function SearchWorkspace({
         toast(visibleMsg, 'error')
       }
     } finally {
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null
+      }
       setRunning(false)
       setTimeout(() => setStep(null), 2600)
     }
@@ -272,6 +347,16 @@ export default function SearchWorkspace({
 
   const startExploratoria = () => executeSearch('exploratoria')
   const startEspecifica = () => executeSearch('especifica')
+
+  const handleCancelSearch = useCallback(async () => {
+    const activeType = activity?.runningEspecifica
+      ? 'especifica'
+      : activity?.runningExploratoria
+        ? 'exploratoria'
+        : mode
+    const res = await activity?.cancelActiveSearch?.({ type: activeType })
+    toast(res?.message || SEARCH_CANCELLED_MSG, 'info')
+  }, [activity, mode, toast])
 
   const isExp = mode === 'exploratoria'
   const hasActiveSpecific = Boolean(activity?.activeActivities?.some((a) => a.type === 'especifica'))
@@ -340,9 +425,10 @@ export default function SearchWorkspace({
 
   const completionMessage = !anyRunning ? activity?.completionMessage || null : null
   const errorMessage = !anyRunning ? activity?.errorMessage || null : null
+  const cancelledMessage = !anyRunning ? activity?.cancelledMessage || null : null
 
   const showSyncNotice = useMemo(() => {
-    if (anyRunning || errorMessage) return false
+    if (anyRunning || errorMessage || cancelledMessage) return false
     const isCompleted = Boolean(completionMessage || activity?.completionInfo?.isCompleted)
     if (!isCompleted) return false
     if (followUpSyncing || activity?.hasIncompleteRecords) return true
@@ -376,6 +462,7 @@ export default function SearchWorkspace({
   }, [
     anyRunning,
     errorMessage,
+    cancelledMessage,
     completionMessage,
     activity?.completionInfo?.isCompleted,
     activity?.completionInfo?.entregados,
@@ -424,7 +511,10 @@ export default function SearchWorkspace({
                 id={`mode-${id}`}
                 type="button"
                 aria-pressed={on}
-                onClick={() => setMode(id)}
+                onClick={() => {
+                  setMode(id)
+                  setProcessedNotice('')
+                }}
                 className={`flex items-start gap-3.5 rounded-2xl border p-4 text-left transition cursor-pointer ${
                   on ? 'border-electric bg-electric-50 ring-4 ring-electric/10' : 'border-line bg-surface hover:border-electric/30'
                 }`}
@@ -459,26 +549,79 @@ export default function SearchWorkspace({
                 onAddCompanies={addCompanies}
                 onDeleteCompanies={deleteCompanies}
                 savingCompanies={savingCompanies}
+                selectedCompanyKeys={selectedCompanyKeys}
+                onSelectedCompanyKeysChange={(updater) => {
+                  setSelectedCompanyKeys(updater)
+                  setProcessedNotice('')
+                }}
               />
             </div>
           )}
         </div>
 
         {/* 3. Acción */}
-        <div className="mt-8 flex flex-col gap-3 border-t border-line pt-6 sm:flex-row sm:items-center sm:justify-end">
-          <button
-            type="button"
-            id="start-search"
-            onClick={isExp ? startExploratoria : startEspecifica}
-            disabled={anyRunning}
-            className="btn btn-accent w-full py-4 text-[15px] sm:w-auto sm:px-8"
-          >
-            <CtaIcon className={`h-5 w-5 ${anyRunning ? 'animate-spin' : ''}`} />
-            {t(`search.modes.${mode}.cta`)}
-          </button>
+        <div className="mt-8 flex flex-col gap-3 border-t border-line pt-6 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+          {!isExp ? (
+            <label
+              htmlFor="include-processed-companies"
+              className="inline-flex items-center gap-2.5 rounded-xl border border-line bg-mist/60 px-3.5 py-2.5 text-xs font-medium text-ink transition hover:border-electric/40 cursor-pointer select-none"
+            >
+              <input
+                id="include-processed-companies"
+                type="checkbox"
+                checked={includeProcessedEsp}
+                onChange={(e) => {
+                  setIncludeProcessedEsp(e.target.checked)
+                  if (e.target.checked) setProcessedNotice('')
+                }}
+                disabled={anyRunning}
+                className="h-4 w-4 rounded border-line accent-electric cursor-pointer"
+              />
+              <span>Incluir empresas ya procesadas</span>
+            </label>
+          ) : (
+            <div />
+          )}
+
+          <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
+            {anyRunning && (
+              <button
+                type="button"
+                id="cancel-search-btn"
+                onClick={handleCancelSearch}
+                disabled={activity?.cancelling}
+                className="btn w-full border border-red-500/35 bg-red-500/10 py-3.5 text-sm font-semibold text-red-600 hover:bg-red-500/20 disabled:opacity-50 dark:text-red-300 sm:w-auto sm:px-5"
+              >
+                {activity?.cancelling ? <Loader2 className="h-4 w-4 animate-spin" /> : <XCircle className="h-4 w-4" />}
+                {activity?.cancelling ? 'Cancelando…' : 'Cancelar búsqueda'}
+              </button>
+            )}
+
+            <button
+              type="button"
+              id="start-search"
+              onClick={isExp ? startExploratoria : startEspecifica}
+              disabled={anyRunning}
+              className="btn btn-accent w-full py-4 text-[15px] sm:w-auto sm:px-8"
+            >
+              <CtaIcon className={`h-5 w-5 ${anyRunning ? 'animate-spin' : ''}`} />
+              {t(`search.modes.${mode}.cta`)}
+            </button>
+          </div>
         </div>
 
-        {(anyRunning || step !== null || Boolean(completionMessage) || Boolean(errorMessage)) && (
+        {processedNotice && !isExp && !includeProcessedEsp && (
+          <div
+            id="processed-companies-warning"
+            className="mt-4 flex items-start gap-2.5 rounded-xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-xs leading-relaxed text-amber-700 dark:text-amber-300 animate-pop"
+            role="status"
+          >
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
+            <span>{processedNotice}</span>
+          </div>
+        )}
+
+        {(anyRunning || step !== null || Boolean(completionMessage) || Boolean(errorMessage) || Boolean(cancelledMessage)) && (
           <ExecutionProgress
             step={step ?? (completionMessage ? 3 : null)}
             running={anyRunning}
@@ -486,9 +629,12 @@ export default function SearchWorkspace({
             completionMessage={completionMessage}
             completedFoundCount={activity?.completionInfo?.entregados ?? null}
             errorMessage={errorMessage}
+            cancelledMessage={cancelledMessage}
+            cancelling={activity?.cancelling}
             showSyncNotice={showSyncNotice}
             onRefresh={refreshData}
             onRetry={isExp ? startExploratoria : startEspecifica}
+            onCancel={handleCancelSearch}
           />
         )}
       </section>
