@@ -19,6 +19,10 @@ const HIDDEN_KEYS = new Set([
   'password',
   'password_hash',
   'contrasena',
+  'ingresos_anuales',
+  'ingresos',
+  'annual_revenue',
+  'annual_revenue_printed',
 ])
 const INTERNAL_ID_RE = /^id(_|$)/i
 const TECHNICAL_VISIBILITY_RE = /^visible(_|\s|$)|(_|\s)dashboard$/i

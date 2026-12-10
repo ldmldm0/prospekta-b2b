@@ -248,15 +248,6 @@ export const PROSPECT_EXPORT_COLUMNS = [
       ),
   },
   {
-    key: 'ingresos_anuales',
-    header: 'Ingresos anuales',
-    headerEn: 'Annual revenue',
-    kind: 'text',
-    minWch: 18,
-    maxWch: 26,
-    get: (m, l) => pickFromMap(m, ['ingresos_anuales', 'ingresos', 'annual_revenue', 'annual_revenue_printed', 'revenue', 'facturacion', 'facturacion_anual'], l),
-  },
-  {
     key: 'redes_sociales_empresa',
     header: 'Redes sociales empresa',
     headerEn: 'Company social media',

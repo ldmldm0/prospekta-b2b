@@ -1,4 +1,11 @@
-import { ALL_COUNTRIES_VALUE, ALL_SIZES_VALUE, quantityRangeLabel } from '../../config/searchOptions'
+import {
+  ALL_COUNTRIES_VALUE,
+  ALL_SIZES_VALUE,
+  DEFAULT_MAX_PER_COMPANY,
+  MAX_PER_COMPANY,
+  MIN_PER_COMPANY,
+  quantityRangeLabel,
+} from '../../config/searchOptions'
 import { searchApi, toClientEmailId } from '../../services/api'
 
 /** Normaliza la lista de países: si incluye "Todos" o está vacía, envía ["Todos"] para que n8n no descarte por ubicación. */
@@ -17,6 +24,13 @@ const normalizeSizesPayload = (tamanos = []) => {
   return [...tamanos]
 }
 
+/** Normaliza `max_por_empresa` dentro del rango permitido (1..10, default 4). */
+const normalizeMaxPerCompany = (raw) => {
+  const num = Number(raw)
+  if (!Number.isFinite(num)) return DEFAULT_MAX_PER_COMPANY
+  return Math.min(MAX_PER_COMPANY, Math.max(MIN_PER_COMPANY, Math.round(num)))
+}
+
 /**
  * Construye el payload para POST exploratoria o POST especifica.
  * `id_cliente` es SIEMPRE el correo electrónico en minúsculas del usuario autenticado (`user.email.toLowerCase()`).
@@ -24,6 +38,7 @@ const normalizeSizesPayload = (tamanos = []) => {
 export function buildExploratoriaPayload({ usuario, lang, exploratoria }) {
   const id_cliente = toClientEmailId(usuario?.email || usuario?.id_cliente)
   const cantidad_resultados = quantityRangeLabel(exploratoria.cantidad)
+  const max_por_empresa = normalizeMaxPerCompany(exploratoria.max_por_empresa)
   return {
     id_cliente,
     email: id_cliente,
@@ -35,12 +50,14 @@ export function buildExploratoriaPayload({ usuario, lang, exploratoria }) {
     niveles: Array.isArray(exploratoria.niveles) ? [...exploratoria.niveles] : [],
     cantidad_resultados,
     cantidad: cantidad_resultados,
+    max_por_empresa,
     idioma: lang,
   }
 }
 
 export function buildEspecificaPayload({ usuario, lang, especifica, companies, files, includeProcessed = false }) {
   const id_cliente = toClientEmailId(usuario?.email || usuario?.id_cliente)
+  const max_por_empresa = normalizeMaxPerCompany(especifica.max_por_empresa)
   return {
     id_cliente,
     email: id_cliente,
@@ -61,6 +78,7 @@ export function buildEspecificaPayload({ usuario, lang, especifica, companies, f
     tamanos: normalizeSizesPayload(especifica.tamanos),
     areas: Array.isArray(especifica.areas) ? [...especifica.areas] : [],
     niveles: Array.isArray(especifica.niveles) ? [...especifica.niveles] : [],
+    max_por_empresa,
     idioma: lang,
   }
 }

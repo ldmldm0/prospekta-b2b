@@ -1,9 +1,12 @@
 import { useMemo, useState } from 'react'
-import { Check, ChevronDown, ChevronUp, Sparkles } from 'lucide-react'
+import { Check, ChevronDown, ChevronUp, Minus, Plus, Sparkles } from 'lucide-react'
 import {
   AREAS,
+  DEFAULT_MAX_PER_COMPANY,
   LEVELS,
+  MAX_PER_COMPANY,
   MAX_PROFILE_WORDS,
+  MIN_PER_COMPANY,
   PRIMARY_AREAS_COUNT,
   PRIMARY_LEVELS_COUNT,
   PROFILE_EXAMPLES,
@@ -12,6 +15,7 @@ import {
   countWords,
 } from '../../config/searchOptions'
 import { usePreferences } from '../../context/PreferencesContext'
+import TagSelect from '../../components/ui/TagSelect'
 
 /** Etiqueta de sección del formulario. */
 export function SectionLabel({ children, aside, htmlFor }) {
@@ -155,19 +159,88 @@ export function QuantityField({ id, value, onChange }) {
   )
 }
 
+/** Selector numérico "Cantidad de contactos por empresa" (1 a 10, por defecto 4), enviado como `max_por_empresa`. */
+export function ContactsPerCompanyField({ id, value = DEFAULT_MAX_PER_COMPANY, onChange }) {
+  const { t } = usePreferences()
+  const numVal = Number.isFinite(Number(value))
+    ? Math.min(MAX_PER_COMPANY, Math.max(MIN_PER_COMPANY, Math.round(Number(value))))
+    : DEFAULT_MAX_PER_COMPANY
+
+  const setClamped = (next) => {
+    const parsed = Number(next)
+    if (!Number.isFinite(parsed)) return
+    onChange(Math.min(MAX_PER_COMPANY, Math.max(MIN_PER_COMPANY, Math.round(parsed))))
+  }
+
+  return (
+    <div>
+      <SectionLabel htmlFor={id}>{t('search.maxPerCompany')}</SectionLabel>
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          id={`${id}-dec`}
+          onClick={() => setClamped(numVal - 1)}
+          disabled={numVal <= MIN_PER_COMPANY}
+          aria-label="Disminuir cantidad de contactos por empresa"
+          className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-line bg-surface text-ink transition hover:border-electric hover:text-electric disabled:opacity-40 cursor-pointer"
+        >
+          <Minus className="h-4 w-4" />
+        </button>
+        <input
+          id={id}
+          type="number"
+          min={MIN_PER_COMPANY}
+          max={MAX_PER_COMPANY}
+          step={1}
+          value={numVal}
+          onChange={(e) => {
+            if (e.target.value === '') return
+            setClamped(e.target.value)
+          }}
+          className="field h-11 w-24 text-center font-mono text-sm font-bold"
+        />
+        <button
+          type="button"
+          id={`${id}-inc`}
+          onClick={() => setClamped(numVal + 1)}
+          disabled={numVal >= MAX_PER_COMPANY}
+          aria-label="Aumentar cantidad de contactos por empresa"
+          className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-line bg-surface text-ink transition hover:border-electric hover:text-electric disabled:opacity-40 cursor-pointer"
+        >
+          <Plus className="h-4 w-4" />
+        </button>
+        <span className="text-xs text-muted">
+          ({MIN_PER_COMPANY}–{MAX_PER_COMPANY})
+        </span>
+      </div>
+      <p className="mt-1.5 text-[11px] text-muted">{t('search.maxPerCompanyHint')}</p>
+    </div>
+  )
+}
+
 const PRIMARY_AREAS = AREAS.slice(0, PRIMARY_AREAS_COUNT)
 const EXTRA_AREAS = AREAS.slice(PRIMARY_AREAS_COUNT)
 const PRIMARY_LEVELS = LEVELS.slice(0, PRIMARY_LEVELS_COUNT)
 const EXTRA_LEVELS = LEVELS.slice(PRIMARY_LEVELS_COUNT)
+const ALL_AREA_VALUES = new Set(AREAS.map((a) => a.value))
 
-/** Cruce dinámico: 34 áreas (14 principales + 20 desplegables) × 12 niveles (6 principales + 6 desplegables). */
+/** Cruce dinámico: 34 áreas (14 principales + 20 desplegables + búsqueda/creación libre) × 12 niveles (6 principales + 6 desplegables). */
 export function SegmentationFields({ areas, niveles, onAreas, onNiveles, idPrefix }) {
   const { t } = usePreferences()
   const [showMoreAreas, setShowMoreAreas] = useState(false)
   const [showMoreLevels, setShowMoreLevels] = useState(false)
 
   const combos = Math.max(1, areas.length) * Math.max(1, niveles.length)
-  const allAreas = areas.length === AREAS.length
+  const allPredefinedAreasSelected = AREAS.every((a) => areas.includes(a.value))
+
+  const handleToggleAllAreas = () => {
+    if (allPredefinedAreasSelected) {
+      onAreas([AREAS[0].value, AREAS[1].value])
+    } else {
+      const customAreas = areas.filter((a) => !ALL_AREA_VALUES.has(a))
+      onAreas([...AREAS.map((a) => a.value), ...customAreas])
+    }
+  }
 
   const hiddenSelectedAreasCount = useMemo(() => {
     const selectedSet = new Set(areas)
@@ -199,10 +272,11 @@ export function SegmentationFields({ areas, niveles, onAreas, onNiveles, idPrefi
     <div className="grid grid-cols-1 gap-7 lg:grid-cols-12 lg:gap-0">
       <div className="lg:col-span-7 lg:pr-8">
         <SectionLabel
+          htmlFor={`${idPrefix}-areas-search`}
           aside={
             <button
               type="button"
-              onClick={() => onAreas(allAreas ? [AREAS[0].value, AREAS[1].value] : AREAS.map((a) => a.value))}
+              onClick={handleToggleAllAreas}
               className="text-xs font-semibold text-electric hover:underline cursor-pointer"
             >
               {t('search.toggleAll')}
@@ -211,6 +285,20 @@ export function SegmentationFields({ areas, niveles, onAreas, onNiveles, idPrefi
         >
           {t('search.areas', { n: AREAS.length })}
         </SectionLabel>
+
+        {/* Buscador y creación libre de áreas personalizadas (+ Agregar "[texto]") idéntico a Industria */}
+        <div className="mb-3">
+          <TagSelect
+            id={`${idPrefix}-areas-search`}
+            options={AREAS}
+            value={areas}
+            onChange={(next) => onAreas(next.length ? next : [AREAS[0].value])}
+            placeholder={t('search.areasPh')}
+            allowCustom
+            alwaysShowPlaceholder
+            containerClassName="max-h-32 overflow-y-auto"
+          />
+        </div>
 
         <ChipToggleGroup
           idPrefix={`${idPrefix}-area`}

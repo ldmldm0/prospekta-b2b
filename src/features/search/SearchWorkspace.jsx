@@ -239,6 +239,10 @@ export default function SearchWorkspace({
    * tanto para Búsqueda Exploratoria como para Búsqueda Específica.
    */
   const executeSearch = async (searchMode) => {
+    if (runningExp || runningEsp || activity?.hasRunning || activity?.isProcessing) {
+      toast(`${t('search.activeSearchLock')}. ${t('search.activeSearchLockHint')}`, 'info')
+      return
+    }
     const isExploratory = searchMode === 'exploratoria'
     setProcessedNotice('')
 
@@ -648,13 +652,28 @@ export default function SearchWorkspace({
               id="start-search"
               onClick={isExp ? startExploratoria : startEspecifica}
               disabled={anyRunning}
-              className="btn btn-accent w-full py-4 text-[15px] sm:w-auto sm:px-8"
+              title={anyRunning ? t('search.activeSearchLock') : undefined}
+              className="btn btn-accent w-full py-4 text-[15px] disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto sm:px-8"
             >
               <CtaIcon className={`h-5 w-5 ${anyRunning ? 'animate-spin' : ''}`} />
-              {t(`search.modes.${mode}.cta`)}
+              {anyRunning ? t('search.activeSearchLock') : t(`search.modes.${mode}.cta`)}
             </button>
           </div>
         </div>
+
+        {anyRunning && (
+          <div
+            id="active-search-lock-notice"
+            className="mt-4 flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-800 dark:text-emerald-200 animate-pop"
+            role="status"
+          >
+            <span className="flex items-center gap-2 font-semibold">
+              <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-emerald-500" />
+              <span>{t('search.activeSearchLock')}</span>
+            </span>
+            <span className="text-[11px] opacity-90">{t('search.activeSearchLockHint')}</span>
+          </div>
+        )}
 
         {processedNotice && !isExp && !includeProcessedEsp && (
           <div

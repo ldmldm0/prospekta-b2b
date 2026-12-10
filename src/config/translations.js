@@ -264,12 +264,17 @@ export const translations = {
       removeTag: 'Quitar {v}',
       quantity: 'Cantidad máxima de prospectos',
       quantityHint: 'Define el tope de contactos de esta ejecución (respeta tu saldo disponible).',
+      maxPerCompany: 'Cantidad de contactos por empresa',
+      maxPerCompanyHint: 'Limita cuántos contactos distintos traer por cada empresa (1 a 10).',
       sizes: 'Tamaño de la empresa (de mayor a menor)',
       multi: 'Selección múltiple',
       areas: 'Áreas funcionales ({n} disponibles)',
+      areasPh: 'Buscar o agregar un área personalizada…',
       levels: 'Nivel jerárquico ({n} niveles)',
       toggleAll: 'Seleccionar todas / Limpiar',
       combos: '{n} combinaciones activas',
+      activeSearchLock: 'Tienes una consulta en curso',
+      activeSearchLockHint: 'Espera a que finalice o cancélala antes de iniciar una nueva búsqueda.',
       showMoreAreas: 'Ver más áreas (+{n})',
       showMoreAreasSelectedOne: 'Ver más áreas (+{n} · 1 seleccionada)',
       showMoreAreasSelected: 'Ver más áreas (+{n} · {s} seleccionadas)',
@@ -326,7 +331,7 @@ export const translations = {
         '¡Búsqueda completada! Actualizando tus resultados y saldo…',
       ],
       processingBanner:
-        'Tu búsqueda está en proceso y puede tardar varios minutos. Mientras tanto, puedes ir revisando la lista de resultados o filtrar por "Ejecución reciente" / "Solo hoy" para ver los prospectos que se vayan cargando.',
+        'Estamos trabajando en tu consulta, en cuanto finalice te llegará el resultado al correo. Mientras tanto, puedes ir revisando la lista en vivo o filtrar por "Ejecución reciente" / "Solo hoy".',
       syncPendingBanner:
         'Si aún no ves el total de tus prospectos en la tabla, actualiza en unos minutos mientras terminan de sincronizarse.',
       results: {
@@ -807,12 +812,17 @@ export const translations = {
       removeTag: 'Remove {v}',
       quantity: 'Maximum number of prospects',
       quantityHint: 'Sets the contact cap for this run (respects your available credit balance).',
+      maxPerCompany: 'Contacts per company',
+      maxPerCompanyHint: 'Limits how many distinct contacts to fetch per company (1 to 10).',
       sizes: 'Company size (largest to smallest)',
       multi: 'Multiple selection',
       areas: 'Functional areas ({n} available)',
+      areasPh: 'Search or add a custom functional area…',
       levels: 'Seniority level ({n} levels)',
       toggleAll: 'Select all / Clear',
       combos: '{n} active combinations',
+      activeSearchLock: 'You have an active search in progress',
+      activeSearchLockHint: 'Wait for it to finish or cancel it before starting a new search.',
       showMoreAreas: 'Show more areas (+{n})',
       showMoreAreasSelectedOne: 'Show more areas (+{n} · 1 selected)',
       showMoreAreasSelected: 'Show more areas (+{n} · {s} selected)',
@@ -869,7 +879,7 @@ export const translations = {
         'Search complete! Refreshing your results and balance…',
       ],
       processingBanner:
-        'Your search is in progress and may take several minutes. Meanwhile, you can review the results list or filter by "Recent run" / "Today only" to see prospects as they load.',
+        'We are working on your search; as soon as it finishes, the results will be sent to your email. Meanwhile, you can review the live list or filter by "Recent run" / "Today only".',
       syncPendingBanner:
         'If you do not yet see all your prospects in the table, refresh in a few minutes while they finish syncing.',
       results: {

@@ -9,7 +9,18 @@ const norm = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCa
  * Si se pasa `exclusiveValue` (ej. "Todos"), seleccionarlo reemplaza el resto,
  * y seleccionar otra opción quita automáticamente `exclusiveValue`.
  */
-export default function TagSelect({ options, value, onChange, placeholder, allowCustom = true, exclusiveValue, id, label }) {
+export default function TagSelect({
+  options,
+  value,
+  onChange,
+  placeholder,
+  allowCustom = true,
+  exclusiveValue,
+  id,
+  label,
+  alwaysShowPlaceholder = false,
+  containerClassName = '',
+}) {
   const { lang, t } = usePreferences()
   const autoId = useId()
   const inputId = id || autoId
@@ -74,7 +85,7 @@ export default function TagSelect({ options, value, onChange, placeholder, allow
         </label>
       )}
       <div
-        className="field flex min-h-[46px] cursor-text flex-wrap items-center gap-1.5 px-2 py-1.5 focus-within:border-electric focus-within:shadow-[0_0_0_4px_rgb(0_114_255/0.14)]"
+        className={`field flex min-h-[46px] cursor-text flex-wrap items-center gap-1.5 px-2 py-1.5 focus-within:border-electric focus-within:shadow-[0_0_0_4px_rgb(0_114_255/0.14)] ${containerClassName}`}
         onClick={() => inputRef.current?.focus()}
       >
         {value.map((v) => (
@@ -105,8 +116,8 @@ export default function TagSelect({ options, value, onChange, placeholder, allow
           onFocus={() => setOpen(true)}
           onBlur={() => setTimeout(() => setOpen(false), 120)}
           onKeyDown={onKeyDown}
-          placeholder={value.length ? '' : placeholder}
-          className="min-w-[8rem] flex-1 bg-transparent px-1.5 py-1 text-sm text-ink outline-none placeholder:text-muted/70"
+          placeholder={alwaysShowPlaceholder || !value.length ? placeholder : ''}
+          className="min-w-[10rem] flex-1 bg-transparent px-1.5 py-1 text-sm text-ink outline-none placeholder:text-muted/70"
           role="combobox"
           aria-expanded={open}
           aria-controls={listId}

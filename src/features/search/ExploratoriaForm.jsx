@@ -2,7 +2,7 @@ import { ALL_COUNTRIES_VALUE, ALL_SIZES_VALUE, COUNTRIES, INDUSTRIES, SIZES } fr
 import { usePreferences } from '../../context/PreferencesContext'
 import { useToast } from '../../components/ui/Toast'
 import TagSelect from '../../components/ui/TagSelect'
-import { ChipToggleGroup, ProfileField, QuantityField, SectionLabel, SegmentationFields } from './fields'
+import { ChipToggleGroup, ContactsPerCompanyField, ProfileField, QuantityField, SectionLabel, SegmentationFields } from './fields'
 
 /** Formulario de Búsqueda Exploratoria (IA descubre empresas nuevas). */
 export default function ExploratoriaForm({ value, onChange }) {
@@ -35,7 +35,10 @@ export default function ExploratoriaForm({ value, onChange }) {
               placeholder={t('search.countriesPh')}
             />
           </div>
-          <QuantityField id="exp-cantidad" value={value.cantidad} onChange={set('cantidad')} />
+          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+            <QuantityField id="exp-cantidad" value={value.cantidad} onChange={set('cantidad')} />
+            <ContactsPerCompanyField id="exp-max-por-empresa" value={value.max_por_empresa} onChange={set('max_por_empresa')} />
+          </div>
         </div>
       </div>
 

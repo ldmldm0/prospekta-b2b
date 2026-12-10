@@ -2,7 +2,7 @@ import { ALL_COUNTRIES_VALUE, ALL_SIZES_VALUE, COUNTRIES, SIZES } from '../../co
 import { usePreferences } from '../../context/PreferencesContext'
 import TagSelect from '../../components/ui/TagSelect'
 import CompanyImporter from './CompanyImporter'
-import { ChipToggleGroup, SectionLabel, SegmentationFields } from './fields'
+import { ChipToggleGroup, ContactsPerCompanyField, SectionLabel, SegmentationFields } from './fields'
 
 /**
  * Formulario de Búsqueda Específica (sobre la base persistente "Mis Empresas Cargadas" del cliente).
@@ -42,29 +42,32 @@ export default function EspecificaForm({
       />
 
       <div className="border-t border-line pt-7">
-        <div className="max-w-xl">
-          <SectionLabel
-            htmlFor="esp-paises"
-            aside={
-              <button
-                type="button"
-                onClick={toggleAllCountries}
-                className="text-xs font-semibold text-electric hover:underline cursor-pointer"
-              >
-                {allCountriesSelected ? t('search.allCountriesActive') : t('search.selectAllCountries')}
-              </button>
-            }
-          >
-            {t('search.countries')}
-          </SectionLabel>
-          <TagSelect
-            id="esp-paises"
-            options={COUNTRIES}
-            value={value.paises}
-            onChange={set('paises')}
-            exclusiveValue={ALL_COUNTRIES_VALUE}
-            placeholder={t('search.countriesPh')}
-          />
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+          <div>
+            <SectionLabel
+              htmlFor="esp-paises"
+              aside={
+                <button
+                  type="button"
+                  onClick={toggleAllCountries}
+                  className="text-xs font-semibold text-electric hover:underline cursor-pointer"
+                >
+                  {allCountriesSelected ? t('search.allCountriesActive') : t('search.selectAllCountries')}
+                </button>
+              }
+            >
+              {t('search.countries')}
+            </SectionLabel>
+            <TagSelect
+              id="esp-paises"
+              options={COUNTRIES}
+              value={value.paises}
+              onChange={set('paises')}
+              exclusiveValue={ALL_COUNTRIES_VALUE}
+              placeholder={t('search.countriesPh')}
+            />
+          </div>
+          <ContactsPerCompanyField id="esp-max-por-empresa" value={value.max_por_empresa} onChange={set('max_por_empresa')} />
         </div>
       </div>
 

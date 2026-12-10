@@ -586,7 +586,7 @@ export default function PrivateTopbar({ sections = [], active, onChange }) {
                       </span>
                     )}
                     <span className="ml-1.5 text-ink-soft">
-                      · Puede tardar varios minutos. Puedes ir revisando la lista o filtrar por{' '}
+                      · Estamos trabajando en tu consulta, en cuanto finalice te llegará el resultado al correo. Puedes ir revisando la lista en{' '}
                       <strong className="font-semibold text-ink">Ejecución reciente</strong> /{' '}
                       <strong className="font-semibold text-ink">Solo hoy</strong>.
                     </span>

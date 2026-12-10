@@ -196,10 +196,15 @@ export const PROFILE_EXAMPLES = [
   },
 ]
 
+export const DEFAULT_MAX_PER_COMPANY = 4
+export const MIN_PER_COMPANY = 1
+export const MAX_PER_COMPANY = 10
+
 export const createDefaultExploratoria = () => ({
   perfil: '',
   industrias: ['Manufactura / Producción'],
   cantidad: 50,
+  max_por_empresa: DEFAULT_MAX_PER_COMPANY,
   paises: ['Colombia', 'México'],
   tamanos: ['201 a 500 emp.', '501 a 1.000 emp.'],
   areas: ['Dirección general', 'Comercial / Ventas', 'Producción'],
@@ -207,6 +212,7 @@ export const createDefaultExploratoria = () => ({
 })
 
 export const createDefaultEspecifica = () => ({
+  max_por_empresa: DEFAULT_MAX_PER_COMPANY,
   paises: [ALL_COUNTRIES_VALUE],
   tamanos: [ALL_SIZES_VALUE],
   areas: ['Dirección general', 'Comercial / Ventas'],

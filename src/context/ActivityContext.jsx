@@ -124,10 +124,20 @@ export const SEARCH_CANCELLED_MSG =
  * y auto-sincronizar `mis-datos` cada 15s mientras haya actividad en curso.
  */
 export function ActivityProvider({ children }) {
-  const { usuario } = useAuth()
-  const userId = toClientEmailId(usuario?.email || usuario?.id_cliente)
+  const { usuario, updateUser } = useAuth()
+  const userId = toClientEmailId(usuario?.id_cliente || usuario?.email)
+  const initialUserEstado = String(usuario?.estado_busqueda || '').trim().toLowerCase()
+  const isInitiallyCancelled =
+    initialUserEstado === 'cancelado' || initialUserEstado === 'cancelada' || initialUserEstado === 'cancelled'
 
-  const initialPersisted = useMemo(() => (userId ? readPersistedSearch(userId) : null), [userId])
+  const initialPersisted = useMemo(() => {
+    if (!userId) return null
+    if (isInitiallyCancelled) {
+      writePersistedSearch(userId, null)
+      return null
+    }
+    return readPersistedSearch(userId)
+  }, [userId, isInitiallyCancelled])
 
   const [activities, setActivities] = useState(() => (initialPersisted ? [initialPersisted] : []))
   const refreshHandlerRef = useRef(null)
@@ -408,8 +418,8 @@ export function ActivityProvider({ children }) {
   /**
    * Cancela manualmente una búsqueda en curso (Exploratoria o Específica):
    * - Aborta la petición HTTP activa si existe.
-   * - Envía la señal de cancelación a n8n / BD (`estado_busqueda: 'cancelado'`).
-   * - Limpia la persistencia local, detiene el seguimiento activo, refresca datos/créditos y muestra aviso claro.
+   * - Llama a POST /webhook/cancelar con { id_cliente } y espera { ok: true } para marcar `estado_busqueda = 'cancelado'` en Postgres.
+   * - Limpia el estado local y de sesión, detiene el seguimiento activo, refresca datos/créditos y muestra aviso claro.
    */
   const cancelActiveSearch = useCallback(
     async ({ type = null, message = SEARCH_CANCELLED_MSG } = {}) => {
@@ -418,16 +428,20 @@ export function ActivityProvider({ children }) {
       const activeType = type || persisted?.type || 'exploratoria'
       const cleanMsg = message || SEARCH_CANCELLED_MSG
 
-      // 1. Detener inmediatamente el seguimiento en el cliente y suprimir `procesando:...` obsoleto
+      // 1. Abortar petición activa en curso y llamar al webhook POST /webhook/cancelar esperando { ok: true }
       suppressedProcessingRef.current = '__any_stale__'
-      setNotificationDismissed(false)
-      writePersistedSearch(userId, null)
-
       try {
         abortHandlerRef.current?.()
       } catch {
         // ignorar
       }
+
+      const apiRes = userId ? await searchApi.cancelar(userId).catch(() => ({ ok: false })) : { ok: true }
+
+      // 2. Limpiar respaldo local, actualizar estado_busqueda del usuario a 'cancelado' y limpiar estado activo en pantalla
+      writePersistedSearch(userId, null)
+      updateUser?.({ estado_busqueda: 'cancelado' })
+      setNotificationDismissed(false)
 
       setProcessingState((prev) => ({
         ...prev,
@@ -475,18 +489,15 @@ export function ActivityProvider({ children }) {
         ]
       })
 
-      // 2. Enviar señal de cancelación a n8n / BD y refrescar resultados y créditos
-      if (userId) {
-        await searchApi.cancelar(userId, activeType).catch(() => null)
-      }
+      // 3. Refrescar datos y créditos desde /webhook/mis-datos
       if (refreshHandlerRef.current) {
         await Promise.resolve(refreshHandlerRef.current()).catch(() => null)
       }
 
       setCancelling(false)
-      return { cancelled: true, message: cleanMsg }
+      return { cancelled: true, ok: Boolean(apiRes?.ok), message: cleanMsg }
     },
-    [userId],
+    [userId, updateUser],
   )
 
   /**
@@ -610,8 +621,12 @@ export function ActivityProvider({ children }) {
 
         const effectiveCompletion = completionInfo ?? (isErrorStatus || isCancelledStatus ? null : prev.completionInfo)
         const effectiveError = isErrorStatus ? errorMsg : completionInfo || isCancelledStatus ? null : prev.errorMessage
+        const shouldShowCancelledNotice =
+          prev.isProcessing || Boolean(prev.cancelledMessage) || prevRunningRef.current || Boolean(persisted)
         const effectiveCancelled = isCancelledStatus
-          ? cancelledMsg
+          ? shouldShowCancelledNotice
+            ? cancelledMsg
+            : null
           : completionInfo || isErrorStatus
             ? null
             : prev.cancelledMessage

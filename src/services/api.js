@@ -517,27 +517,31 @@ export const searchApi = {
       payload?.idioma || 'es',
       { signal },
     ),
-  /** Envía señal de cancelación a n8n / BD sin bloquear la detención inmediata en el navegador. */
-  cancelar: async (id_cliente, tipo = 'exploratoria') => {
+  /** Envía POST /webhook/cancelar con { id_cliente } para marcar estado_busqueda = 'cancelado' en Postgres y espera { ok: true }. */
+  cancelar: async (id_cliente) => {
     const cleanId = toClientEmailId(id_cliente)
     if (!cleanId) return { ok: false }
     const cancelUrl = WEBHOOKS.CANCELAR_BUSQUEDA_WEBHOOK
-    const payload = {
-      accion: 'cancelar_busqueda',
-      id_cliente: cleanId,
-      email: cleanId,
-      tipo: tipo === 'especifica' ? 'especifica' : 'exploratoria',
-      estado_busqueda: 'cancelado',
-    }
+    const payload = { id_cliente: cleanId }
     try {
       const controller = new AbortController()
-      const timer = setTimeout(() => controller.abort(), 8000)
+      const timer = setTimeout(() => controller.abort(), 15000)
       try {
-        await postToN8n(cancelUrl, payload, { signal: controller.signal })
+        const res = await postToN8n(cancelUrl, payload, { signal: controller.signal })
+        const text = await res.text()
+        let data = {}
+        if (text) {
+          try {
+            data = unwrap(JSON.parse(text))
+          } catch {
+            data = {}
+          }
+        }
+        const ok = Boolean(res.ok && data?.ok !== false)
+        return { ok, data }
       } finally {
         clearTimeout(timer)
       }
-      return { ok: true }
     } catch {
       return { ok: false }
     }

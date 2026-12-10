@@ -695,36 +695,38 @@ export default function DataTable({
         <div className="px-6 py-12 text-center text-xs text-muted">{t('table.noMatches')}</div>
       ) : (
         <div className="group/table relative">
-          {/* Botones flotantes laterales de desplazamiento horizontal (← / →) */}
+          {/* Botones flotantes laterales de desplazamiento horizontal (← / →) fijos al centro visible de la tabla */}
           {scrollState.hasOverflow && (
             <>
               <button
                 type="button"
+                id="table-scroll-left-btn"
                 onClick={() => scrollHorizontally(-1)}
                 disabled={!scrollState.canLeft}
                 aria-label="Desplazar tabla a la izquierda"
                 title="Desplazar a la izquierda (←)"
-                className={`absolute left-2 top-1/2 z-20 -translate-y-1/2 grid h-10 w-10 place-items-center rounded-full border border-line bg-surface/95 text-ink shadow-lift backdrop-blur-md transition-all duration-200 cursor-pointer hover:border-electric hover:bg-electric hover:text-white ${
+                className={`absolute left-2.5 top-1/2 z-30 -translate-y-1/2 grid h-11 w-11 place-items-center rounded-full border border-electric/50 bg-navy/95 text-white ring-2 ring-surface/90 shadow-xl backdrop-blur-md transition-all duration-200 cursor-pointer hover:scale-105 hover:bg-electric dark:border-white/25 dark:bg-electric dark:ring-page/90 dark:hover:bg-electric-600 ${
                   scrollState.canLeft
-                    ? 'opacity-90 group-hover/table:opacity-100'
+                    ? 'opacity-100'
                     : 'pointer-events-none opacity-0'
                 }`}
               >
-                <ChevronLeft className="h-5 w-5" />
+                <ChevronLeft className="h-5 w-5 stroke-[2.5]" />
               </button>
               <button
                 type="button"
+                id="table-scroll-right-btn"
                 onClick={() => scrollHorizontally(1)}
                 disabled={!scrollState.canRight}
                 aria-label="Desplazar tabla a la derecha"
                 title="Desplazar a la derecha (→)"
-                className={`absolute right-2 top-1/2 z-20 -translate-y-1/2 grid h-10 w-10 place-items-center rounded-full border border-line bg-surface/95 text-ink shadow-lift backdrop-blur-md transition-all duration-200 cursor-pointer hover:border-electric hover:bg-electric hover:text-white ${
+                className={`absolute right-2.5 top-1/2 z-30 -translate-y-1/2 grid h-11 w-11 place-items-center rounded-full border border-electric/50 bg-navy/95 text-white ring-2 ring-surface/90 shadow-xl backdrop-blur-md transition-all duration-200 cursor-pointer hover:scale-105 hover:bg-electric dark:border-white/25 dark:bg-electric dark:ring-page/90 dark:hover:bg-electric-600 ${
                   scrollState.canRight
-                    ? 'opacity-90 group-hover/table:opacity-100'
+                    ? 'opacity-100'
                     : 'pointer-events-none opacity-0'
                 }`}
               >
-                <ChevronRight className="h-5 w-5" />
+                <ChevronRight className="h-5 w-5 stroke-[2.5]" />
               </button>
             </>
           )}
@@ -737,13 +739,13 @@ export default function DataTable({
             onMouseMove={handleMouseMove}
             onMouseUp={stopDragging}
             onMouseLeave={stopDragging}
-            className={`table-scroll ${isDraggingUI ? 'cursor-grabbing select-none' : 'cursor-grab'}`}
+            className={`table-scroll max-h-[70vh] overflow-auto ${isDraggingUI ? 'cursor-grabbing select-none' : 'cursor-grab'}`}
           >
-            <table className="w-full min-w-[720px] border-collapse text-left text-xs">
-              <thead>
-                <tr className="border-b border-line bg-mist text-[10px] font-semibold uppercase tracking-wider text-muted">
+            <table className="w-full min-w-[720px] border-separate border-spacing-0 text-left text-xs">
+              <thead className="sticky top-0 z-20 bg-mist">
+                <tr className="bg-mist text-[10px] font-semibold uppercase tracking-wider text-muted">
                   {selectable && onDeleteIds && (
-                    <th className="w-10 px-4 py-3.5">
+                    <th className="sticky top-0 z-20 w-10 border-b border-line bg-mist px-4 py-3.5 shadow-[inset_0_-1px_0_0_var(--color-line)]">
                       <input
                         type="checkbox"
                         checked={allSelected}
@@ -756,15 +758,26 @@ export default function DataTable({
                     </th>
                   )}
                   {columns.map((c) => (
-                    <th key={c.key} className="whitespace-nowrap px-4 py-3.5">
+                    <th
+                      key={c.key}
+                      className="sticky top-0 z-20 whitespace-nowrap border-b border-line bg-mist px-4 py-3.5 shadow-[inset_0_-1px_0_0_var(--color-line)]"
+                    >
                       {c.label}
                     </th>
                   ))}
-                  {showNewsSoon && <th className="whitespace-nowrap px-4 py-3.5">{t('search.results.cols.news')}</th>}
-                  {showActionsColumn && <th className="w-14 whitespace-nowrap px-4 py-3.5 text-right">{t('table.actions')}</th>}
+                  {showNewsSoon && (
+                    <th className="sticky top-0 z-20 whitespace-nowrap border-b border-line bg-mist px-4 py-3.5 shadow-[inset_0_-1px_0_0_var(--color-line)]">
+                      {t('search.results.cols.news')}
+                    </th>
+                  )}
+                  {showActionsColumn && (
+                    <th className="sticky top-0 z-20 w-14 whitespace-nowrap border-b border-line bg-mist px-4 py-3.5 text-right shadow-[inset_0_-1px_0_0_var(--color-line)]">
+                      {t('table.actions')}
+                    </th>
+                  )}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-line">
+              <tbody className="divide-y divide-line [&>tr>td]:border-b [&>tr>td]:border-line/70">
                 {filtered.map(({ row, normalizedMap, id, key, isToday }) => {
                   const isSelected = id !== null && selected.has(id)
                   const isRowDeleting = id !== null && deletingIds.has(id)
