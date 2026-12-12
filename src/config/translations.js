@@ -273,6 +273,9 @@ export const translations = {
       levels: 'Nivel jerárquico ({n} niveles)',
       toggleAll: 'Seleccionar todas / Limpiar',
       combos: '{n} combinaciones activas',
+      combosWithMax: '{n} / {max} combinaciones activas',
+      combosLimitNotice:
+        'Límite de 20 combinaciones por búsqueda para garantizar máxima precisión en los resultados.',
       activeSearchLock: 'Tienes una consulta en curso',
       activeSearchLockHint: 'Espera a que finalice o cancélala antes de iniciar una nueva búsqueda.',
       showMoreAreas: 'Ver más áreas (+{n})',
@@ -821,6 +824,9 @@ export const translations = {
       levels: 'Seniority level ({n} levels)',
       toggleAll: 'Select all / Clear',
       combos: '{n} active combinations',
+      combosWithMax: '{n} / {max} active combinations',
+      combosLimitNotice:
+        'Limit of 20 combinations per search to ensure maximum accuracy in results.',
       activeSearchLock: 'You have an active search in progress',
       activeSearchLockHint: 'Wait for it to finish or cancel it before starting a new search.',
       showMoreAreas: 'Show more areas (+{n})',

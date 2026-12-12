@@ -1,4 +1,4 @@
-import { ALL_COUNTRIES_VALUE, ALL_SIZES_VALUE, COUNTRIES, INDUSTRIES, SIZES } from '../../config/searchOptions'
+import { ALL_COUNTRIES_VALUE, ALL_SIZES_VALUE, COUNTRIES, INDUSTRIES, MAX_EXPLORATORIA_COMBOS, SIZES } from '../../config/searchOptions'
 import { usePreferences } from '../../context/PreferencesContext'
 import { useToast } from '../../components/ui/Toast'
 import TagSelect from '../../components/ui/TagSelect'
@@ -48,7 +48,14 @@ export default function ExploratoriaForm({ value, onChange }) {
       </div>
 
       <div className="border-t border-line pt-7">
-        <SegmentationFields idPrefix="exp" areas={value.areas} niveles={value.niveles} onAreas={set('areas')} onNiveles={set('niveles')} />
+        <SegmentationFields
+          idPrefix="exp"
+          areas={value.areas}
+          niveles={value.niveles}
+          onAreas={set('areas')}
+          onNiveles={set('niveles')}
+          maxCombinations={MAX_EXPLORATORIA_COMBOS}
+        />
       </div>
     </div>
   )

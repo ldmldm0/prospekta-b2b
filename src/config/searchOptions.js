@@ -199,6 +199,7 @@ export const PROFILE_EXAMPLES = [
 export const DEFAULT_MAX_PER_COMPANY = 4
 export const MIN_PER_COMPANY = 1
 export const MAX_PER_COMPANY = 10
+export const MAX_EXPLORATORIA_COMBOS = 20
 
 export const createDefaultExploratoria = () => ({
   perfil: '',

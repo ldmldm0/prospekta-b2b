@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Check, ChevronDown, ChevronUp, Minus, Plus, Sparkles } from 'lucide-react'
+import { Check, ChevronDown, ChevronUp, Info, Minus, Plus, Sparkles } from 'lucide-react'
 import {
   AREAS,
   DEFAULT_MAX_PER_COMPANY,
@@ -32,6 +32,7 @@ export function SectionLabel({ children, aside, htmlFor }) {
 /**
  * Grupo de botones de selección múltiple (tamaños, áreas, niveles).
  * Nunca deja la selección vacía si `keepOne` es true.
+ * Si `disableAdd` es true, bloquea la selección de opciones no activas e invoca `onBlockedAdd`.
  */
 export function ChipToggleGroup({
   options,
@@ -39,6 +40,8 @@ export function ChipToggleGroup({
   onChange,
   keepOne = true,
   exclusive,
+  disableAdd = false,
+  onBlockedAdd,
   className = 'flex flex-wrap gap-2',
   idPrefix,
   indexOffset = 0,
@@ -49,16 +52,23 @@ export function ChipToggleGroup({
     if (on) {
       if (keepOne && value.length === 1) return
       onChange(value.filter((x) => x !== v))
-    } else if (exclusive && v === exclusive) {
-      onChange([v])
     } else {
-      onChange([...value.filter((x) => x !== exclusive), v])
+      if (disableAdd) {
+        onBlockedAdd?.()
+        return
+      }
+      if (exclusive && v === exclusive) {
+        onChange([v])
+      } else {
+        onChange([...value.filter((x) => x !== exclusive), v])
+      }
     }
   }
   return (
     <div className={className}>
       {options.map((o, i) => {
         const on = value.includes(o.value)
+        const locked = !on && disableAdd
         const label = o[lang] || o.es
         return (
           <button
@@ -66,9 +76,10 @@ export function ChipToggleGroup({
             id={idPrefix ? `${idPrefix}-${indexOffset + i}` : undefined}
             type="button"
             aria-pressed={on}
+            aria-disabled={locked || undefined}
             title={label}
             onClick={() => toggle(o.value)}
-            className="toggle-chip"
+            className={`toggle-chip ${locked ? 'opacity-45 !cursor-not-allowed hover:!border-line' : ''}`}
           >
             <span className="truncate">{label}</span>
             {on && <Check className="h-3.5 w-3.5 shrink-0 text-electric" />}
@@ -224,21 +235,74 @@ const PRIMARY_LEVELS = LEVELS.slice(0, PRIMARY_LEVELS_COUNT)
 const EXTRA_LEVELS = LEVELS.slice(PRIMARY_LEVELS_COUNT)
 const ALL_AREA_VALUES = new Set(AREAS.map((a) => a.value))
 
+const computeCombos = (areasCount, levelsCount) => {
+  if (areasCount === 0 && levelsCount === 0) return 0
+  return Math.max(1, areasCount) * Math.max(1, levelsCount)
+}
+
 /** Cruce dinámico: 34 áreas (14 principales + 20 desplegables + búsqueda/creación libre) × 12 niveles (6 principales + 6 desplegables). */
-export function SegmentationFields({ areas, niveles, onAreas, onNiveles, idPrefix }) {
+export function SegmentationFields({ areas, niveles, onAreas, onNiveles, idPrefix, maxCombinations = null }) {
   const { t } = usePreferences()
   const [showMoreAreas, setShowMoreAreas] = useState(false)
   const [showMoreLevels, setShowMoreLevels] = useState(false)
+  const [limitAttempted, setLimitAttempted] = useState(false)
 
-  const combos = Math.max(1, areas.length) * Math.max(1, niveles.length)
-  const allPredefinedAreasSelected = AREAS.every((a) => areas.includes(a.value))
+  const hasCap = Number.isFinite(Number(maxCombinations)) && Number(maxCombinations) > 0
+  const cap = hasCap ? Number(maxCombinations) : null
+  const combos = computeCombos(areas.length, niveles.length)
+
+  const canAddArea = !hasCap || computeCombos(areas.length + 1, niveles.length) <= cap
+  const canAddLevel = !hasCap || computeCombos(areas.length, niveles.length + 1) <= cap
+  const atLimit = hasCap && (combos >= cap || (!canAddArea && !canAddLevel))
+  const showLimitNotice = hasCap && (limitAttempted || combos >= cap)
+
+  const handleAreasChange = (nextAreas) => {
+    const cleanNext = Array.isArray(nextAreas) ? nextAreas : []
+    if (hasCap && cleanNext.length > areas.length && computeCombos(cleanNext.length, niveles.length) > cap) {
+      setLimitAttempted(true)
+      return
+    }
+    if (hasCap && computeCombos(cleanNext.length, niveles.length) < cap) {
+      setLimitAttempted(false)
+    }
+    onAreas(cleanNext)
+  }
+
+  const handleNivelesChange = (nextNiveles) => {
+    const cleanNext = Array.isArray(nextNiveles) ? nextNiveles : []
+    if (hasCap && cleanNext.length > niveles.length && computeCombos(areas.length, cleanNext.length) > cap) {
+      setLimitAttempted(true)
+      return
+    }
+    if (hasCap && computeCombos(areas.length, cleanNext.length) < cap) {
+      setLimitAttempted(false)
+    }
+    onNiveles(cleanNext)
+  }
+
+  const maxAllowedAreas = hasCap ? Math.max(1, Math.floor(cap / Math.max(1, niveles.length))) : AREAS.length
+  const allPredefinedAreasSelected = hasCap
+    ? areas.length >= Math.min(AREAS.length, maxAllowedAreas)
+    : AREAS.every((a) => areas.includes(a.value))
 
   const handleToggleAllAreas = () => {
     if (allPredefinedAreasSelected) {
-      onAreas([AREAS[0].value, AREAS[1].value])
+      const defaults = [AREAS[0].value, AREAS[1].value].slice(0, maxAllowedAreas)
+      setLimitAttempted(false)
+      onAreas(defaults)
+      return
+    }
+
+    const customAreas = areas.filter((a) => !ALL_AREA_VALUES.has(a))
+    const combined = [...AREAS.map((a) => a.value), ...customAreas]
+    if (hasCap && combined.length > maxAllowedAreas) {
+      // Prioriza conservar las áreas ya seleccionadas por el usuario y completa hasta el máximo permitido (<= 20 combinaciones)
+      const prioritized = [...areas, ...AREAS.map((a) => a.value).filter((v) => !areas.includes(v))]
+      onAreas(prioritized.slice(0, maxAllowedAreas))
+      setLimitAttempted(true)
     } else {
-      const customAreas = areas.filter((a) => !ALL_AREA_VALUES.has(a))
-      onAreas([...AREAS.map((a) => a.value), ...customAreas])
+      setLimitAttempted(false)
+      onAreas(combined)
     }
   }
 
@@ -269,137 +333,172 @@ export function SegmentationFields({ areas, niveles, onAreas, onNiveles, idPrefi
         : t('search.showMoreLevels', { n: EXTRA_LEVELS.length })
 
   return (
-    <div className="grid grid-cols-1 gap-7 lg:grid-cols-12 lg:gap-0">
-      <div className="lg:col-span-7 lg:pr-8">
-        <SectionLabel
-          htmlFor={`${idPrefix}-areas-search`}
-          aside={
-            <button
-              type="button"
-              onClick={handleToggleAllAreas}
-              className="text-xs font-semibold text-electric hover:underline cursor-pointer"
-            >
-              {t('search.toggleAll')}
-            </button>
-          }
-        >
-          {t('search.areas', { n: AREAS.length })}
-        </SectionLabel>
+    <div className="space-y-4">
+      <div className="grid grid-cols-1 gap-7 lg:grid-cols-12 lg:gap-0">
+        <div className="lg:col-span-7 lg:pr-8">
+          <SectionLabel
+            htmlFor={`${idPrefix}-areas-search`}
+            aside={
+              <button
+                type="button"
+                onClick={handleToggleAllAreas}
+                className="text-xs font-semibold text-electric hover:underline cursor-pointer"
+              >
+                {t('search.toggleAll')}
+              </button>
+            }
+          >
+            {t('search.areas', { n: AREAS.length })}
+          </SectionLabel>
 
-        {/* Buscador y creación libre de áreas personalizadas (+ Agregar "[texto]") idéntico a Industria */}
-        <div className="mb-3">
-          <TagSelect
-            id={`${idPrefix}-areas-search`}
-            options={AREAS}
+          {/* Buscador y creación libre de áreas personalizadas (+ Agregar "[texto]") idéntico a Industria */}
+          <div className="mb-3">
+            <TagSelect
+              id={`${idPrefix}-areas-search`}
+              options={AREAS}
+              value={areas}
+              onChange={(next) => handleAreasChange(next.length ? next : [AREAS[0].value])}
+              placeholder={t('search.areasPh')}
+              allowCustom
+              alwaysShowPlaceholder
+              containerClassName="max-h-32 overflow-y-auto"
+            />
+          </div>
+
+          <ChipToggleGroup
+            idPrefix={`${idPrefix}-area`}
+            options={PRIMARY_AREAS}
             value={areas}
-            onChange={(next) => onAreas(next.length ? next : [AREAS[0].value])}
-            placeholder={t('search.areasPh')}
-            allowCustom
-            alwaysShowPlaceholder
-            containerClassName="max-h-32 overflow-y-auto"
+            onChange={handleAreasChange}
+            disableAdd={!canAddArea}
+            onBlockedAdd={() => setLimitAttempted(true)}
+            className="grid grid-cols-1 gap-2 min-[400px]:grid-cols-2 sm:grid-cols-3"
           />
+
+          {EXTRA_AREAS.length > 0 && (
+            <div className="mt-2.5">
+              <div
+                className={`grid transition-[grid-template-rows,opacity] duration-300 ease-out ${
+                  showMoreAreas ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'
+                }`}
+              >
+                <div className="overflow-hidden">
+                  <div className="pt-2">
+                    <ChipToggleGroup
+                      idPrefix={`${idPrefix}-area`}
+                      indexOffset={PRIMARY_AREAS.length}
+                      options={EXTRA_AREAS}
+                      value={areas}
+                      onChange={handleAreasChange}
+                      disableAdd={!canAddArea}
+                      onBlockedAdd={() => setLimitAttempted(true)}
+                      className="grid grid-cols-1 gap-2 min-[400px]:grid-cols-2 sm:grid-cols-3"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                id={`${idPrefix}-toggle-more-areas`}
+                aria-expanded={showMoreAreas}
+                onClick={() => setShowMoreAreas((v) => !v)}
+                className={`mt-2.5 inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                  !showMoreAreas && hiddenSelectedAreasCount > 0
+                    ? 'border-electric/40 bg-electric-50 text-electric hover:bg-electric/15'
+                    : 'border-line bg-mist/60 text-muted hover:border-electric/40 hover:text-electric'
+                }`}
+              >
+                {showMoreAreas ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+                <span>{moreAreasLabel}</span>
+              </button>
+            </div>
+          )}
         </div>
 
-        <ChipToggleGroup
-          idPrefix={`${idPrefix}-area`}
-          options={PRIMARY_AREAS}
-          value={areas}
-          onChange={onAreas}
-          className="grid grid-cols-1 gap-2 min-[400px]:grid-cols-2 sm:grid-cols-3"
-        />
+        <div className="border-t border-line pt-7 lg:col-span-5 lg:border-t-0 lg:border-l lg:border-line lg:pl-8 lg:pt-0">
+          <SectionLabel
+            aside={
+              <span
+                id={`${idPrefix}-combos-badge`}
+                className={`rounded-full px-2.5 py-0.5 font-mono text-[11px] font-semibold transition ${
+                  atLimit
+                    ? 'border border-amber-500/35 bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                    : 'bg-electric-50 text-electric'
+                }`}
+              >
+                {hasCap
+                  ? t('search.combosWithMax', { n: combos, max: cap })
+                  : t('search.combos', { n: combos })}
+              </span>
+            }
+          >
+            {t('search.levels', { n: LEVELS.length })}
+          </SectionLabel>
 
-        {EXTRA_AREAS.length > 0 && (
-          <div className="mt-2.5">
-            <div
-              className={`grid transition-[grid-template-rows,opacity] duration-300 ease-out ${
-                showMoreAreas ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'
-              }`}
-            >
-              <div className="overflow-hidden">
-                <div className="pt-2">
-                  <ChipToggleGroup
-                    idPrefix={`${idPrefix}-area`}
-                    indexOffset={PRIMARY_AREAS.length}
-                    options={EXTRA_AREAS}
-                    value={areas}
-                    onChange={onAreas}
-                    className="grid grid-cols-1 gap-2 min-[400px]:grid-cols-2 sm:grid-cols-3"
-                  />
+          <ChipToggleGroup
+            idPrefix={`${idPrefix}-level`}
+            options={PRIMARY_LEVELS}
+            value={niveles}
+            onChange={handleNivelesChange}
+            disableAdd={!canAddLevel}
+            onBlockedAdd={() => setLimitAttempted(true)}
+            className="grid grid-cols-1 gap-2 min-[400px]:grid-cols-2"
+          />
+
+          {EXTRA_LEVELS.length > 0 && (
+            <div className="mt-2.5">
+              <div
+                className={`grid transition-[grid-template-rows,opacity] duration-300 ease-out ${
+                  showMoreLevels ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'
+                }`}
+              >
+                <div className="overflow-hidden">
+                  <div className="pt-2">
+                    <ChipToggleGroup
+                      idPrefix={`${idPrefix}-level`}
+                      indexOffset={PRIMARY_LEVELS.length}
+                      options={EXTRA_LEVELS}
+                      value={niveles}
+                      onChange={handleNivelesChange}
+                      disableAdd={!canAddLevel}
+                      onBlockedAdd={() => setLimitAttempted(true)}
+                      className="grid grid-cols-1 gap-2 min-[400px]:grid-cols-2"
+                    />
+                  </div>
                 </div>
               </div>
-            </div>
 
-            <button
-              type="button"
-              id={`${idPrefix}-toggle-more-areas`}
-              aria-expanded={showMoreAreas}
-              onClick={() => setShowMoreAreas((v) => !v)}
-              className={`mt-2.5 inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
-                !showMoreAreas && hiddenSelectedAreasCount > 0
-                  ? 'border-electric/40 bg-electric-50 text-electric hover:bg-electric/15'
-                  : 'border-line bg-mist/60 text-muted hover:border-electric/40 hover:text-electric'
-              }`}
-            >
-              {showMoreAreas ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
-              <span>{moreAreasLabel}</span>
-            </button>
-          </div>
-        )}
+              <button
+                type="button"
+                id={`${idPrefix}-toggle-more-levels`}
+                aria-expanded={showMoreLevels}
+                onClick={() => setShowMoreLevels((v) => !v)}
+                className={`mt-2.5 inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                  !showMoreLevels && hiddenSelectedLevelsCount > 0
+                    ? 'border-electric/40 bg-electric-50 text-electric hover:bg-electric/15'
+                    : 'border-line bg-mist/60 text-muted hover:border-electric/40 hover:text-electric'
+                }`}
+              >
+                {showMoreLevels ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+                <span>{moreLevelsLabel}</span>
+              </button>
+            </div>
+          )}
+        </div>
       </div>
 
-      <div className="border-t border-line pt-7 lg:col-span-5 lg:border-t-0 lg:border-l lg:border-line lg:pl-8 lg:pt-0">
-        <SectionLabel
-          aside={<span className="rounded-full bg-electric-50 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-electric">{t('search.combos', { n: combos })}</span>}
+      {showLimitNotice && (
+        <div
+          id={`${idPrefix}-combos-limit-notice`}
+          role="status"
+          aria-live="polite"
+          className="flex items-start gap-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs leading-relaxed text-amber-800 dark:text-amber-200 animate-pop"
         >
-          {t('search.levels', { n: LEVELS.length })}
-        </SectionLabel>
-
-        <ChipToggleGroup
-          idPrefix={`${idPrefix}-level`}
-          options={PRIMARY_LEVELS}
-          value={niveles}
-          onChange={onNiveles}
-          className="grid grid-cols-1 gap-2 min-[400px]:grid-cols-2"
-        />
-
-        {EXTRA_LEVELS.length > 0 && (
-          <div className="mt-2.5">
-            <div
-              className={`grid transition-[grid-template-rows,opacity] duration-300 ease-out ${
-                showMoreLevels ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'
-              }`}
-            >
-              <div className="overflow-hidden">
-                <div className="pt-2">
-                  <ChipToggleGroup
-                    idPrefix={`${idPrefix}-level`}
-                    indexOffset={PRIMARY_LEVELS.length}
-                    options={EXTRA_LEVELS}
-                    value={niveles}
-                    onChange={onNiveles}
-                    className="grid grid-cols-1 gap-2 min-[400px]:grid-cols-2"
-                  />
-                </div>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              id={`${idPrefix}-toggle-more-levels`}
-              aria-expanded={showMoreLevels}
-              onClick={() => setShowMoreLevels((v) => !v)}
-              className={`mt-2.5 inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
-                !showMoreLevels && hiddenSelectedLevelsCount > 0
-                  ? 'border-electric/40 bg-electric-50 text-electric hover:bg-electric/15'
-                  : 'border-line bg-mist/60 text-muted hover:border-electric/40 hover:text-electric'
-              }`}
-            >
-              {showMoreLevels ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
-              <span>{moreLevelsLabel}</span>
-            </button>
-          </div>
-        )}
-      </div>
+          <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
+          <span>{t('search.combosLimitNotice')}</span>
+        </div>
+      )}
     </div>
   )
 }
