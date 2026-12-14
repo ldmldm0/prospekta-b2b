@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AlertTriangle, Check, Coins, Compass, Globe2, Loader2, Rocket, Target, XCircle } from 'lucide-react'
-import { createDefaultEspecifica, createDefaultExploratoria, MAX_EXPLORATORIA_COMBOS } from '../../config/searchOptions'
+import { createDefaultEspecifica, createDefaultExploratoria, MAX_SEARCH_SELECTIONS } from '../../config/searchOptions'
 import { buildCompletionMessage, parseCompletionStatus, SEARCH_CANCELLED_MSG, SEARCH_ERROR_ALERT_MSG, useActivity } from '../../context/ActivityContext'
 import { useAuth } from '../../context/AuthContext'
 import { usePreferences } from '../../context/PreferencesContext'
@@ -246,14 +246,12 @@ export default function SearchWorkspace({
     const isExploratory = searchMode === 'exploratoria'
     setProcessedNotice('')
 
-    if (isExploratory) {
-      const areasCount = Array.isArray(exploratoria?.areas) ? exploratoria.areas.length : 0
-      const levelsCount = Array.isArray(exploratoria?.niveles) ? exploratoria.niveles.length : 0
-      const activeCombos = areasCount === 0 && levelsCount === 0 ? 0 : Math.max(1, areasCount) * Math.max(1, levelsCount)
-      if (activeCombos > MAX_EXPLORATORIA_COMBOS) {
-        toast(t('search.combosLimitNotice'), 'info')
-        return
-      }
+    const activeForm = isExploratory ? exploratoria : especifica
+    const areasCount = Array.isArray(activeForm?.areas) ? activeForm.areas.length : 0
+    const levelsCount = Array.isArray(activeForm?.niveles) ? activeForm.niveles.length : 0
+    if (areasCount + levelsCount > MAX_SEARCH_SELECTIONS) {
+      toast(t('search.selectionsLimitReached'), 'info')
+      return
     }
 
     let companiesToSearch = []

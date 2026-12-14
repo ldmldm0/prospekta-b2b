@@ -271,11 +271,17 @@ export const translations = {
       areas: 'Áreas funcionales ({n} disponibles)',
       areasPh: 'Buscar o agregar un área personalizada…',
       levels: 'Nivel jerárquico ({n} niveles)',
-      toggleAll: 'Seleccionar todas / Limpiar',
+      toggleAll: 'Seleccionar hasta el máximo / Limpiar',
       combos: '{n} combinaciones activas',
-      combosWithMax: '{n} / {max} combinaciones activas',
+      combosWithMax: '{n} / {max} selecciones',
+      selectionsWithMax: '{n} / {max} selecciones',
+      selectionsBreakdown: '{a} áreas + {l} niveles',
       combosLimitNotice:
-        'Límite de 20 combinaciones por búsqueda para garantizar máxima precisión en los resultados.',
+        'El máximo permitido es de 20 selecciones en total por búsqueda (por ejecución), combinando libremente áreas y niveles. Puedes ir variando y probando distintas combinaciones en cada búsqueda; a futuro se podrán habilitar más.',
+      selectionsLimitInfo:
+        'El máximo permitido es de 20 selecciones en total por búsqueda (por ejecución), combinando libremente áreas y niveles (ej. 10 y 10 o 15 y 5). Puedes ir variando y probando distintas combinaciones en cada búsqueda; a futuro se podrán habilitar más.',
+      selectionsLimitReached:
+        'Alcanzaste el máximo de 20 selecciones para esta búsqueda (por ejecución). Puedes quitar alguna opción para probar otra combinación; a futuro se podrán habilitar más.',
       activeSearchLock: 'Tienes una consulta en curso',
       activeSearchLockHint: 'Espera a que finalice o cancélala antes de iniciar una nueva búsqueda.',
       showMoreAreas: 'Ver más áreas (+{n})',
@@ -822,11 +828,17 @@ export const translations = {
       areas: 'Functional areas ({n} available)',
       areasPh: 'Search or add a custom functional area…',
       levels: 'Seniority level ({n} levels)',
-      toggleAll: 'Select all / Clear',
+      toggleAll: 'Select up to max / Clear',
       combos: '{n} active combinations',
-      combosWithMax: '{n} / {max} active combinations',
+      combosWithMax: '{n} / {max} selected',
+      selectionsWithMax: '{n} / {max} selected',
+      selectionsBreakdown: '{a} areas + {l} levels',
       combosLimitNotice:
-        'Limit of 20 combinations per search to ensure maximum accuracy in results.',
+        'The maximum allowed is 20 total selections per search (per run), freely combining areas and levels. You can vary and test different combinations in each search; more will be enabled in the future.',
+      selectionsLimitInfo:
+        'The maximum allowed is 20 total selections per search (per run), freely combining areas and levels (e.g. 10 & 10 or 15 & 5). You can vary and test different combinations in each search; more will be enabled in the future.',
+      selectionsLimitReached:
+        'You reached the maximum of 20 selections for this search (per run). You can deselect an option to try another combination; more will be enabled in the future.',
       activeSearchLock: 'You have an active search in progress',
       activeSearchLockHint: 'Wait for it to finish or cancel it before starting a new search.',
       showMoreAreas: 'Show more areas (+{n})',

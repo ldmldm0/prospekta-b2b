@@ -1,14 +1,13 @@
-import { useMemo, useState } from 'react'
-import { Check, ChevronDown, ChevronUp, Info, Minus, Plus, Sparkles } from 'lucide-react'
+import { useState } from 'react'
+import { Check, Info, Minus, Plus, Sparkles } from 'lucide-react'
 import {
   AREAS,
   DEFAULT_MAX_PER_COMPANY,
   LEVELS,
   MAX_PER_COMPANY,
   MAX_PROFILE_WORDS,
+  MAX_SEARCH_SELECTIONS,
   MIN_PER_COMPANY,
-  PRIMARY_AREAS_COUNT,
-  PRIMARY_LEVELS_COUNT,
   PROFILE_EXAMPLES,
   QUANTITIES,
   clampWords,
@@ -42,6 +41,7 @@ export function ChipToggleGroup({
   exclusive,
   disableAdd = false,
   onBlockedAdd,
+  wrapLabel = false,
   className = 'flex flex-wrap gap-2',
   idPrefix,
   indexOffset = 0,
@@ -79,9 +79,11 @@ export function ChipToggleGroup({
             aria-disabled={locked || undefined}
             title={label}
             onClick={() => toggle(o.value)}
-            className={`toggle-chip ${locked ? 'opacity-45 !cursor-not-allowed hover:!border-line' : ''}`}
+            className={`toggle-chip ${wrapLabel ? 'min-h-[38px] items-center leading-snug' : ''} ${
+              locked ? 'opacity-45 !cursor-not-allowed hover:!border-line' : ''
+            }`}
           >
-            <span className="truncate">{label}</span>
+            <span className={wrapLabel ? 'break-words' : 'truncate'}>{label}</span>
             {on && <Check className="h-3.5 w-3.5 shrink-0 text-electric" />}
           </button>
         )
@@ -229,40 +231,36 @@ export function ContactsPerCompanyField({ id, value = DEFAULT_MAX_PER_COMPANY, o
   )
 }
 
-const PRIMARY_AREAS = AREAS.slice(0, PRIMARY_AREAS_COUNT)
-const EXTRA_AREAS = AREAS.slice(PRIMARY_AREAS_COUNT)
-const PRIMARY_LEVELS = LEVELS.slice(0, PRIMARY_LEVELS_COUNT)
-const EXTRA_LEVELS = LEVELS.slice(PRIMARY_LEVELS_COUNT)
 const ALL_AREA_VALUES = new Set(AREAS.map((a) => a.value))
 
-const computeCombos = (areasCount, levelsCount) => {
-  if (areasCount === 0 && levelsCount === 0) return 0
-  return Math.max(1, areasCount) * Math.max(1, levelsCount)
-}
-
-/** Cruce dinámico: 34 áreas (14 principales + 20 desplegables + búsqueda/creación libre) × 12 niveles (6 principales + 6 desplegables). */
-export function SegmentationFields({ areas, niveles, onAreas, onNiveles, idPrefix, maxCombinations = null }) {
+/**
+ * Segmentación de cargos: 34 áreas funcionales individuales y ordenadas + 12 niveles jerárquicos ordenados.
+ * Límite libre de hasta 20 selecciones totales por búsqueda (áreas + niveles <= 20, ej. 5 y 15, 10 y 10).
+ */
+export function SegmentationFields({
+  areas,
+  niveles,
+  onAreas,
+  onNiveles,
+  idPrefix,
+  maxSelections = MAX_SEARCH_SELECTIONS,
+}) {
   const { t } = usePreferences()
-  const [showMoreAreas, setShowMoreAreas] = useState(false)
-  const [showMoreLevels, setShowMoreLevels] = useState(false)
   const [limitAttempted, setLimitAttempted] = useState(false)
 
-  const hasCap = Number.isFinite(Number(maxCombinations)) && Number(maxCombinations) > 0
-  const cap = hasCap ? Number(maxCombinations) : null
-  const combos = computeCombos(areas.length, niveles.length)
-
-  const canAddArea = !hasCap || computeCombos(areas.length + 1, niveles.length) <= cap
-  const canAddLevel = !hasCap || computeCombos(areas.length, niveles.length + 1) <= cap
-  const atLimit = hasCap && (combos >= cap || (!canAddArea && !canAddLevel))
-  const showLimitNotice = hasCap && (limitAttempted || combos >= cap)
+  const cap = Number.isFinite(Number(maxSelections)) && Number(maxSelections) > 0 ? Number(maxSelections) : MAX_SEARCH_SELECTIONS
+  const totalSelected = areas.length + niveles.length
+  const remaining = Math.max(0, cap - totalSelected)
+  const canAddMore = remaining > 0
+  const atLimit = totalSelected >= cap
 
   const handleAreasChange = (nextAreas) => {
     const cleanNext = Array.isArray(nextAreas) ? nextAreas : []
-    if (hasCap && cleanNext.length > areas.length && computeCombos(cleanNext.length, niveles.length) > cap) {
+    if (cleanNext.length > areas.length && cleanNext.length + niveles.length > cap) {
       setLimitAttempted(true)
       return
     }
-    if (hasCap && computeCombos(cleanNext.length, niveles.length) < cap) {
+    if (cleanNext.length + niveles.length < cap) {
       setLimitAttempted(false)
     }
     onAreas(cleanNext)
@@ -270,23 +268,21 @@ export function SegmentationFields({ areas, niveles, onAreas, onNiveles, idPrefi
 
   const handleNivelesChange = (nextNiveles) => {
     const cleanNext = Array.isArray(nextNiveles) ? nextNiveles : []
-    if (hasCap && cleanNext.length > niveles.length && computeCombos(areas.length, cleanNext.length) > cap) {
+    if (cleanNext.length > niveles.length && areas.length + cleanNext.length > cap) {
       setLimitAttempted(true)
       return
     }
-    if (hasCap && computeCombos(areas.length, cleanNext.length) < cap) {
+    if (areas.length + cleanNext.length < cap) {
       setLimitAttempted(false)
     }
     onNiveles(cleanNext)
   }
 
-  const maxAllowedAreas = hasCap ? Math.max(1, Math.floor(cap / Math.max(1, niveles.length))) : AREAS.length
-  const allPredefinedAreasSelected = hasCap
-    ? areas.length >= Math.min(AREAS.length, maxAllowedAreas)
-    : AREAS.every((a) => areas.includes(a.value))
+  const maxAllowedAreas = Math.max(1, cap - niveles.length)
+  const atMaxAreas = areas.length >= Math.min(AREAS.length, maxAllowedAreas)
 
   const handleToggleAllAreas = () => {
-    if (allPredefinedAreasSelected) {
+    if (atMaxAreas) {
       const defaults = [AREAS[0].value, AREAS[1].value].slice(0, maxAllowedAreas)
       setLimitAttempted(false)
       onAreas(defaults)
@@ -294,46 +290,55 @@ export function SegmentationFields({ areas, niveles, onAreas, onNiveles, idPrefi
     }
 
     const customAreas = areas.filter((a) => !ALL_AREA_VALUES.has(a))
-    const combined = [...AREAS.map((a) => a.value), ...customAreas]
-    if (hasCap && combined.length > maxAllowedAreas) {
-      // Prioriza conservar las áreas ya seleccionadas por el usuario y completa hasta el máximo permitido (<= 20 combinaciones)
-      const prioritized = [...areas, ...AREAS.map((a) => a.value).filter((v) => !areas.includes(v))]
-      onAreas(prioritized.slice(0, maxAllowedAreas))
+    const prioritized = [...areas, ...AREAS.map((a) => a.value).filter((v) => !areas.includes(v)), ...customAreas]
+    const uniquePrioritized = Array.from(new Set(prioritized))
+    if (uniquePrioritized.length > maxAllowedAreas) {
+      onAreas(uniquePrioritized.slice(0, maxAllowedAreas))
       setLimitAttempted(true)
     } else {
       setLimitAttempted(false)
-      onAreas(combined)
+      onAreas(uniquePrioritized)
     }
   }
 
-  const hiddenSelectedAreasCount = useMemo(() => {
-    const selectedSet = new Set(areas)
-    return EXTRA_AREAS.reduce((acc, item) => acc + (selectedSet.has(item.value) ? 1 : 0), 0)
-  }, [areas])
-
-  const hiddenSelectedLevelsCount = useMemo(() => {
-    const selectedSet = new Set(niveles)
-    return EXTRA_LEVELS.reduce((acc, item) => acc + (selectedSet.has(item.value) ? 1 : 0), 0)
-  }, [niveles])
-
-  const moreAreasLabel = showMoreAreas
-    ? t('search.showLessAreas')
-    : hiddenSelectedAreasCount === 1
-      ? t('search.showMoreAreasSelectedOne', { n: EXTRA_AREAS.length })
-      : hiddenSelectedAreasCount > 1
-        ? t('search.showMoreAreasSelected', { n: EXTRA_AREAS.length, s: hiddenSelectedAreasCount })
-        : t('search.showMoreAreas', { n: EXTRA_AREAS.length })
-
-  const moreLevelsLabel = showMoreLevels
-    ? t('search.showLessLevels')
-    : hiddenSelectedLevelsCount === 1
-      ? t('search.showMoreLevelsSelectedOne', { n: EXTRA_LEVELS.length })
-      : hiddenSelectedLevelsCount > 1
-        ? t('search.showMoreLevelsSelected', { n: EXTRA_LEVELS.length, s: hiddenSelectedLevelsCount })
-        : t('search.showMoreLevels', { n: EXTRA_LEVELS.length })
-
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
+      {/* Aviso permanente visible para el cliente sobre el límite de 20 selecciones por búsqueda */}
+      <div
+        id={`${idPrefix}-combos-limit-notice`}
+        role="status"
+        aria-live="polite"
+        className={`flex flex-wrap items-start justify-between gap-3 rounded-xl border px-4 py-3 text-xs leading-relaxed transition ${
+          atLimit || limitAttempted
+            ? 'border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-200'
+            : 'border-electric/25 bg-electric-50/70 text-ink-soft'
+        }`}
+      >
+        <div className="flex min-w-0 flex-1 items-start gap-2.5">
+          <Info
+            className={`mt-0.5 h-4 w-4 shrink-0 ${
+              atLimit || limitAttempted ? 'text-amber-500' : 'text-electric'
+            }`}
+          />
+          <span>{atLimit || limitAttempted ? t('search.selectionsLimitReached') : t('search.selectionsLimitInfo')}</span>
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          <span className="text-[11px] font-medium text-muted">
+            {t('search.selectionsBreakdown', { a: areas.length, l: niveles.length })}
+          </span>
+          <span
+            id={`${idPrefix}-combos-badge`}
+            className={`rounded-full px-2.5 py-0.5 font-mono text-[11px] font-bold transition ${
+              atLimit
+                ? 'border border-amber-500/40 bg-amber-500/20 text-amber-800 dark:text-amber-200'
+                : 'bg-electric text-white'
+            }`}
+          >
+            {t('search.selectionsWithMax', { n: totalSelected, max: cap })}
+          </span>
+        </div>
+      </div>
+
       <div className="grid grid-cols-1 gap-7 lg:grid-cols-12 lg:gap-0">
         <div className="lg:col-span-7 lg:pr-8">
           <SectionLabel
@@ -367,69 +372,21 @@ export function SegmentationFields({ areas, niveles, onAreas, onNiveles, idPrefi
 
           <ChipToggleGroup
             idPrefix={`${idPrefix}-area`}
-            options={PRIMARY_AREAS}
+            options={AREAS}
             value={areas}
             onChange={handleAreasChange}
-            disableAdd={!canAddArea}
+            disableAdd={!canAddMore}
             onBlockedAdd={() => setLimitAttempted(true)}
-            className="grid grid-cols-1 gap-2 min-[400px]:grid-cols-2 sm:grid-cols-3"
+            wrapLabel
+            className="grid grid-cols-1 gap-2 sm:grid-cols-2"
           />
-
-          {EXTRA_AREAS.length > 0 && (
-            <div className="mt-2.5">
-              <div
-                className={`grid transition-[grid-template-rows,opacity] duration-300 ease-out ${
-                  showMoreAreas ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'
-                }`}
-              >
-                <div className="overflow-hidden">
-                  <div className="pt-2">
-                    <ChipToggleGroup
-                      idPrefix={`${idPrefix}-area`}
-                      indexOffset={PRIMARY_AREAS.length}
-                      options={EXTRA_AREAS}
-                      value={areas}
-                      onChange={handleAreasChange}
-                      disableAdd={!canAddArea}
-                      onBlockedAdd={() => setLimitAttempted(true)}
-                      className="grid grid-cols-1 gap-2 min-[400px]:grid-cols-2 sm:grid-cols-3"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                id={`${idPrefix}-toggle-more-areas`}
-                aria-expanded={showMoreAreas}
-                onClick={() => setShowMoreAreas((v) => !v)}
-                className={`mt-2.5 inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
-                  !showMoreAreas && hiddenSelectedAreasCount > 0
-                    ? 'border-electric/40 bg-electric-50 text-electric hover:bg-electric/15'
-                    : 'border-line bg-mist/60 text-muted hover:border-electric/40 hover:text-electric'
-                }`}
-              >
-                {showMoreAreas ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
-                <span>{moreAreasLabel}</span>
-              </button>
-            </div>
-          )}
         </div>
 
         <div className="border-t border-line pt-7 lg:col-span-5 lg:border-t-0 lg:border-l lg:border-line lg:pl-8 lg:pt-0">
           <SectionLabel
             aside={
-              <span
-                id={`${idPrefix}-combos-badge`}
-                className={`rounded-full px-2.5 py-0.5 font-mono text-[11px] font-semibold transition ${
-                  atLimit
-                    ? 'border border-amber-500/35 bg-amber-500/15 text-amber-700 dark:text-amber-300'
-                    : 'bg-electric-50 text-electric'
-                }`}
-              >
-                {hasCap
-                  ? t('search.combosWithMax', { n: combos, max: cap })
-                  : t('search.combos', { n: combos })}
+              <span className="rounded-full bg-mist px-2.5 py-0.5 font-mono text-[11px] font-semibold text-muted">
+                {niveles.length} / {LEVELS.length}
               </span>
             }
           >
@@ -438,67 +395,16 @@ export function SegmentationFields({ areas, niveles, onAreas, onNiveles, idPrefi
 
           <ChipToggleGroup
             idPrefix={`${idPrefix}-level`}
-            options={PRIMARY_LEVELS}
+            options={LEVELS}
             value={niveles}
             onChange={handleNivelesChange}
-            disableAdd={!canAddLevel}
+            disableAdd={!canAddMore}
             onBlockedAdd={() => setLimitAttempted(true)}
-            className="grid grid-cols-1 gap-2 min-[400px]:grid-cols-2"
+            wrapLabel
+            className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2"
           />
-
-          {EXTRA_LEVELS.length > 0 && (
-            <div className="mt-2.5">
-              <div
-                className={`grid transition-[grid-template-rows,opacity] duration-300 ease-out ${
-                  showMoreLevels ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'
-                }`}
-              >
-                <div className="overflow-hidden">
-                  <div className="pt-2">
-                    <ChipToggleGroup
-                      idPrefix={`${idPrefix}-level`}
-                      indexOffset={PRIMARY_LEVELS.length}
-                      options={EXTRA_LEVELS}
-                      value={niveles}
-                      onChange={handleNivelesChange}
-                      disableAdd={!canAddLevel}
-                      onBlockedAdd={() => setLimitAttempted(true)}
-                      className="grid grid-cols-1 gap-2 min-[400px]:grid-cols-2"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                id={`${idPrefix}-toggle-more-levels`}
-                aria-expanded={showMoreLevels}
-                onClick={() => setShowMoreLevels((v) => !v)}
-                className={`mt-2.5 inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
-                  !showMoreLevels && hiddenSelectedLevelsCount > 0
-                    ? 'border-electric/40 bg-electric-50 text-electric hover:bg-electric/15'
-                    : 'border-line bg-mist/60 text-muted hover:border-electric/40 hover:text-electric'
-                }`}
-              >
-                {showMoreLevels ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
-                <span>{moreLevelsLabel}</span>
-              </button>
-            </div>
-          )}
         </div>
       </div>
-
-      {showLimitNotice && (
-        <div
-          id={`${idPrefix}-combos-limit-notice`}
-          role="status"
-          aria-live="polite"
-          className="flex items-start gap-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs leading-relaxed text-amber-800 dark:text-amber-200 animate-pop"
-        >
-          <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
-          <span>{t('search.combosLimitNotice')}</span>
-        </div>
-      )}
     </div>
   )
 }

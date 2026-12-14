@@ -1,4 +1,4 @@
-import { ALL_COUNTRIES_VALUE, ALL_SIZES_VALUE, COUNTRIES, SIZES } from '../../config/searchOptions'
+import { ALL_COUNTRIES_VALUE, ALL_SIZES_VALUE, COUNTRIES, MAX_SEARCH_SELECTIONS, SIZES } from '../../config/searchOptions'
 import { usePreferences } from '../../context/PreferencesContext'
 import TagSelect from '../../components/ui/TagSelect'
 import CompanyImporter from './CompanyImporter'
@@ -78,7 +78,14 @@ export default function EspecificaForm({
 
       <div className="border-t border-line pt-7">
         <SectionLabel>{t('search.segmentation')}</SectionLabel>
-        <SegmentationFields idPrefix="esp" areas={value.areas} niveles={value.niveles} onAreas={set('areas')} onNiveles={set('niveles')} />
+        <SegmentationFields
+          idPrefix="esp"
+          areas={value.areas}
+          niveles={value.niveles}
+          onAreas={set('areas')}
+          onNiveles={set('niveles')}
+          maxSelections={MAX_SEARCH_SELECTIONS}
+        />
       </div>
     </div>
   )
