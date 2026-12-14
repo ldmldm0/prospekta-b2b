@@ -17,29 +17,58 @@ export default function DashboardPage() {
   const clientData = useClientData()
   const activity = useActivity()
 
-  const { refresh, historial_exploratorio, resultados_lista, estado_busqueda } = clientData
+  const {
+    refresh,
+    refreshStatus,
+    historial_exploratorio,
+    resultados_lista,
+    estado_busqueda,
+    ejecucion_activa_id,
+    has_ejecucion_activa_field,
+    syncVersion,
+  } = clientData
+
+  const registerRefreshHandler = activity?.registerRefreshHandler
+  const registerStatusPollHandler = activity?.registerStatusPollHandler
+  const syncResultCounts = activity?.syncResultCounts
 
   useEffect(() => {
-    if (!activity) return undefined
-    return activity.registerRefreshHandler(refresh)
-  }, [activity, refresh])
+    if (!registerRefreshHandler) return undefined
+    return registerRefreshHandler(refresh)
+  }, [registerRefreshHandler, refresh])
 
   useEffect(() => {
-    if (!activity) return
+    if (!registerStatusPollHandler) return undefined
+    return registerStatusPollHandler(refreshStatus)
+  }, [registerStatusPollHandler, refreshStatus])
+
+  useEffect(() => {
+    if (!syncResultCounts || syncVersion === 0) return
     const isRowIncomplete = (r) =>
       String(r?.estado_registro || '').trim().toLowerCase() === 'no_completado_aun'
     const hasIncompleteRecords =
       (Array.isArray(historial_exploratorio) && historial_exploratorio.some(isRowIncomplete)) ||
       (Array.isArray(resultados_lista) && resultados_lista.some(isRowIncomplete))
 
-    activity.syncResultCounts({
+    syncResultCounts({
       exploratoriaCount: historial_exploratorio.length,
       especificaCount: resultados_lista.length,
       saldoCreditos: usuario?.saldo_creditos,
       estadoBusqueda: estado_busqueda,
+      ejecucionActivaId: ejecucion_activa_id,
+      hasEjecucionActivaField: has_ejecucion_activa_field,
       hasIncompleteRecords,
     })
-  }, [activity, historial_exploratorio, resultados_lista, usuario?.saldo_creditos, estado_busqueda])
+  }, [
+    syncResultCounts,
+    syncVersion,
+    historial_exploratorio,
+    resultados_lista,
+    usuario?.saldo_creditos,
+    estado_busqueda,
+    ejecucion_activa_id,
+    has_ejecucion_activa_field,
+  ])
 
   const firstName = (usuario?.nombre || usuario?.email || '').split(' ')[0]
 

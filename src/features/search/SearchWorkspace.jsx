@@ -94,6 +94,7 @@ export default function SearchWorkspace({
   const [followUpSyncing, setFollowUpSyncing] = useState(false)
   const followUpTimers = useRef([])
   const abortControllerRef = useRef(null)
+  const externallyFinishedRef = useRef(false)
   const lastFilterSeqRef = useRef(0)
 
   const handleInspectLiveResults = useCallback(
@@ -148,9 +149,13 @@ export default function SearchWorkspace({
     [],
   )
 
+  const registerAbortHandler = activity?.registerAbortHandler
+  const registerExternalFinishHandler = activity?.registerExternalFinishHandler
+
   useEffect(() => {
-    if (!activity?.registerAbortHandler) return undefined
-    return activity.registerAbortHandler(() => {
+    if (!registerAbortHandler) return undefined
+    return registerAbortHandler(() => {
+      externallyFinishedRef.current = false
       if (abortControllerRef.current) {
         abortControllerRef.current.abort()
         abortControllerRef.current = null
@@ -160,7 +165,34 @@ export default function SearchWorkspace({
       setStepExp(null)
       setStepEsp(null)
     })
-  }, [activity])
+  }, [registerAbortHandler])
+
+  // Si la consulta cada 3s a prospekta_usuarios detecta completado:* o ejecucion_activa_id === null,
+  // libera de inmediato el estado local, detiene la barra del 50% y muestra el aviso final.
+  useEffect(() => {
+    if (!registerExternalFinishHandler) return undefined
+    return registerExternalFinishHandler(({ type, message, entregados }) => {
+      externallyFinishedRef.current = true
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort()
+        abortControllerRef.current = null
+      }
+      setRunningExp(false)
+      setRunningEsp(false)
+      if (type === 'especifica') {
+        setStepEsp(3)
+        setResultsTab('especifica')
+        setTimeout(() => setStepEsp(null), 2600)
+      } else {
+        setStepExp(3)
+        setResultsTab('exploratoria')
+        setTimeout(() => setStepExp(null), 2600)
+      }
+      if (message) {
+        toast(message, entregados > 0 ? 'success' : 'info')
+      }
+    })
+  }, [registerExternalFinishHandler, toast])
 
   const scheduleFollowUpRefresh = () => {
     followUpTimers.current.forEach(clearTimeout)
@@ -306,6 +338,7 @@ export default function SearchWorkspace({
 
     const controller = new AbortController()
     abortControllerRef.current = controller
+    externallyFinishedRef.current = false
 
     setRunning(true)
     const activityId = activity?.startActivity(searchMode, {
@@ -332,12 +365,26 @@ export default function SearchWorkspace({
         signal: controller.signal,
       })
 
-      if (controller.signal.aborted) return
+      if (controller.signal.aborted || externallyFinishedRef.current) return
 
       syncImmediateCredits(res)
 
-      const freshData = await refreshData().catch(() => null)
-      if (controller.signal.aborted) return
+      const resStatus = String(res?.status ?? res?.estado ?? '').trim().toLowerCase()
+      const resEstadoBusqueda = String(res?.estado_busqueda ?? '').trim().toLowerCase()
+      const isDirectCompleted =
+        res?.ok === true &&
+        (resStatus === 'completed' ||
+          resStatus === 'completado' ||
+          resEstadoBusqueda.startsWith('completado') ||
+          resEstadoBusqueda.startsWith('completed'))
+
+      // Si el webhook ya confirmó directamente {"ok": true, "status": "completed"} (incluso con entregados === 0),
+      // liberamos la carga local de inmediato y no bloqueamos más de 2.5s esperando el refresco de mis-datos.
+      const refreshPromise = refreshData().catch(() => null)
+      const freshData = isDirectCompleted
+        ? await Promise.race([refreshPromise, new Promise((resolve) => setTimeout(() => resolve(null), 2500))])
+        : await refreshPromise
+      if (controller.signal.aborted || externallyFinishedRef.current) return
 
       const dbEstado = String(freshData?.estado_busqueda ?? res?.estado_busqueda ?? '')
         .trim()
@@ -346,10 +393,11 @@ export default function SearchWorkspace({
       if (dbEstado === 'cancelado' || dbEstado === 'cancelada' || dbEstado === 'cancelled') {
         return
       }
-      if (dbEstado === 'error' || dbEstado.startsWith('error:')) {
+      if (!isDirectCompleted && (dbEstado === 'error' || dbEstado.startsWith('error:'))) {
         throw new Error(SEARCH_ERROR_ALERT_MSG)
       }
 
+      setRunning(false)
       finalizeSearchSuccess({
         searchMode,
         activityId,
@@ -362,19 +410,30 @@ export default function SearchWorkspace({
         setStepFn: setStep,
       })
     } catch (err) {
+      if (externallyFinishedRef.current) {
+        return
+      }
       setStep(null)
       if (err?.code === 'cancelled' || controller.signal.aborted) {
         return
       }
-      // Validar estado real en BD (estado_busqueda y resultados_lista / historial_exploratorio) antes de reportar error
+      // Validar estado real en BD (estado_busqueda, ejecucion_activa_id y resultados) antes de reportar error
       const freshData = await refreshData().catch(() => null)
+      if (externallyFinishedRef.current) {
+        return
+      }
       const dbEstado = String(freshData?.estado_busqueda ?? '').trim().toLowerCase()
+      const dbClearedExecution =
+        Boolean(freshData?.has_ejecucion_activa_field) &&
+        !freshData?.ejecucion_activa_id &&
+        !dbEstado.startsWith('procesando')
 
       if (dbEstado === 'cancelado' || dbEstado === 'cancelada' || dbEstado === 'cancelled') {
         return
       }
 
-      if (dbEstado.startsWith('completado')) {
+      if (dbEstado.startsWith('completado') || dbEstado.startsWith('completed') || dbClearedExecution) {
+        setRunning(false)
         finalizeSearchSuccess({
           searchMode,
           activityId,

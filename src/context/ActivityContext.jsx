@@ -5,7 +5,9 @@ import { searchApi, toClientEmailId } from '../services/api'
 const ActivityContext = createContext(null)
 
 const MAX_POLL_DURATION_MS = 120 * 60 * 1000 // 120 minutos (2 horas)
-const POLL_INTERVAL_MS = 15 * 1000 // 15 segundos
+const POLL_INTERVAL_MS = 3 * 1000 // 3 segundos
+const RECENT_COMPLETION_GUARD_MS = 10 * 1000 // Evita que un poll rezagado con procesando:... reactive el 50%
+const PRE_START_GRACE_MS = 4500 // Margen breve inicial mientras n8n escribe procesando:... en Postgres
 const ACTIVE_SEARCH_STORAGE_PREFIX = 'prospekta.active_search.'
 
 const activeSearchKey = (userId) => {
@@ -74,14 +76,14 @@ export function buildCompletionMessage({ entregados = null, pedidos = null } = {
 }
 
 /**
- * Parsea `estado_busqueda` con formato `completado:entregados:pedidos` (o `completado`)
+ * Parsea `estado_busqueda` con formato `completado:entregados:pedidos` (o `completado` / `completed`)
  * y construye el mensaje transparente exacto solicitado.
  */
 export function parseCompletionStatus(estadoStr = '') {
   const clean = String(estadoStr || '').trim().toLowerCase()
-  if (!clean.startsWith('completado')) return null
+  if (!clean.startsWith('completado') && !clean.startsWith('completed')) return null
 
-  const match = clean.match(/^completado:(\d+):(\d+)/)
+  const match = clean.match(/^(?:completado|completed):(\d+):(\d+)/)
   if (match) {
     const entregados = Number(match[1])
     const pedidos = Number(match[2])
@@ -93,7 +95,7 @@ export function parseCompletionStatus(estadoStr = '') {
     }
   }
 
-  const singleMatch = clean.match(/^completado:(\d+)/)
+  const singleMatch = clean.match(/^(?:completado|completed):(\d+)/)
   if (singleMatch) {
     const entregados = Number(singleMatch[1])
     return {
@@ -120,30 +122,45 @@ export const SEARCH_CANCELLED_MSG =
 
 /**
  * Contexto global para rastrear ejecuciones en vivo (Búsqueda Exploratoria / Específica),
- * persistir búsquedas activas al recargar (F5) por usuario, permitir cancelación manual
- * y auto-sincronizar `mis-datos` cada 15s mientras haya actividad en curso.
+ * persistir búsquedas activas al recargar (F5) por usuario, permitir cancelación inmediata
+ * y verificar `prospekta_usuarios` cada 3s mientras haya actividad en curso.
  */
 export function ActivityProvider({ children }) {
   const { usuario, updateUser } = useAuth()
   const userId = toClientEmailId(usuario?.id_cliente || usuario?.email)
   const initialUserEstado = String(usuario?.estado_busqueda || '').trim().toLowerCase()
-  const isInitiallyCancelled =
-    initialUserEstado === 'cancelado' || initialUserEstado === 'cancelada' || initialUserEstado === 'cancelled'
+  const isInitiallyTerminal =
+    initialUserEstado === 'cancelado' ||
+    initialUserEstado === 'cancelada' ||
+    initialUserEstado === 'cancelled' ||
+    initialUserEstado.startsWith('completado') ||
+    initialUserEstado.startsWith('completed') ||
+    initialUserEstado === 'error' ||
+    initialUserEstado.startsWith('error:')
 
   const initialPersisted = useMemo(() => {
     if (!userId) return null
-    if (isInitiallyCancelled) {
+    if (isInitiallyTerminal) {
       writePersistedSearch(userId, null)
       return null
     }
     return readPersistedSearch(userId)
-  }, [userId, isInitiallyCancelled])
+  }, [userId, isInitiallyTerminal])
 
   const [activities, setActivities] = useState(() => (initialPersisted ? [initialPersisted] : []))
+  const activitiesRef = useRef(activities)
   const refreshHandlerRef = useRef(null)
+  const statusPollHandlerRef = useRef(null)
   const abortHandlerRef = useRef(null)
+  const externalFinishHandlerRef = useRef(null)
   const suppressedProcessingRef = useRef(null)
+  const recentCompleteAtRef = useRef(0)
+  const lastEstadoBeforeStartRef = useRef(null)
   const lastUserIdRef = useRef(userId)
+
+  useEffect(() => {
+    activitiesRef.current = activities
+  }, [activities])
   const [manualRefreshing, setManualRefreshing] = useState(false)
   const [cancelling, setCancelling] = useState(false)
   const [notificationDismissed, setNotificationDismissed] = useState(false)
@@ -227,11 +244,29 @@ export function ActivityProvider({ children }) {
     }
   }, [])
 
+  const registerStatusPollHandler = useCallback((fn) => {
+    statusPollHandlerRef.current = typeof fn === 'function' ? fn : null
+    return () => {
+      if (statusPollHandlerRef.current === fn) {
+        statusPollHandlerRef.current = null
+      }
+    }
+  }, [])
+
   const registerAbortHandler = useCallback((fn) => {
     abortHandlerRef.current = typeof fn === 'function' ? fn : null
     return () => {
       if (abortHandlerRef.current === fn) {
         abortHandlerRef.current = null
+      }
+    }
+  }, [])
+
+  const registerExternalFinishHandler = useCallback((fn) => {
+    externalFinishHandlerRef.current = typeof fn === 'function' ? fn : null
+    return () => {
+      if (externalFinishHandlerRef.current === fn) {
+        externalFinishHandlerRef.current = null
       }
     }
   }, [])
@@ -281,6 +316,8 @@ export function ActivityProvider({ children }) {
 
       // Al iniciar una búsqueda nueva, limpiamos cualquier error/cancelación previa o estado suprimido
       suppressedProcessingRef.current = null
+      recentCompleteAtRef.current = 0
+      lastEstadoBeforeStartRef.current = String(usuario?.estado_busqueda || '').trim().toLowerCase() || null
       setNotificationDismissed(false)
 
       const newActivity = {
@@ -289,6 +326,7 @@ export function ActivityProvider({ children }) {
         status: 'running', // 'running' | 'completed' | 'error' | 'cancelled'
         startedAt,
         finishedAt: null,
+        seenBackendActive: false,
         baselineCount,
         baselineIds: Array.isArray(baselineIds) ? baselineIds : [],
         baselineCredits: numCredits,
@@ -313,18 +351,30 @@ export function ActivityProvider({ children }) {
       }))
       return id
     },
-    [userId],
+    [userId, usuario?.estado_busqueda],
   )
 
   const completeActivity = useCallback(
     (id, { message = null, entregados = null, pedidos = null } = {}) => {
       const finalMessage = message || buildCompletionMessage({ entregados, pedidos })
-      suppressedProcessingRef.current = null
+      recentCompleteAtRef.current = Date.now()
+      suppressedProcessingRef.current = '__completed_just_now__'
       setNotificationDismissed(false)
       writePersistedSearch(userId, null)
+      updateUser?.({
+        estado_busqueda:
+          entregados !== null && entregados !== undefined && pedidos !== null && pedidos !== undefined
+            ? `completado:${Number(entregados)}:${Number(pedidos)}`
+            : 'completado',
+        ejecucion_activa_id: null,
+      })
 
       setProcessingState((prev) => ({
         ...prev,
+        estadoBusqueda:
+          entregados !== null && entregados !== undefined && pedidos !== null && pedidos !== undefined
+            ? `completado:${Number(entregados)}:${Number(pedidos)}`
+            : 'completado',
         isProcessing: false,
         hasIncompleteRecords: false,
         processingMeta: null,
@@ -338,25 +388,28 @@ export function ActivityProvider({ children }) {
         },
       }))
 
-      if (!id) return
-      setActivities((prev) =>
-        prev.map((a) =>
-          a.id === id && a.status === 'running'
-            ? {
-                ...a,
-                status: 'completed',
-                finishedAt: Date.now(),
-                registrosNuevos: entregados !== null && entregados !== undefined ? Number(entregados) : a.registrosNuevos,
-                metaSolicitada: pedidos !== null && pedidos !== undefined ? Number(pedidos) : a.metaSolicitada,
-                completionMessage: finalMessage,
-                errorMessage: null,
-                cancelledMessage: null,
-              }
-            : a,
-        ),
-      )
+      setActivities((prev) => {
+        let matched = false
+        const updated = prev.map((a) => {
+          if (a.status === 'running' || (id && a.id === id)) {
+            matched = true
+            return {
+              ...a,
+              status: 'completed',
+              finishedAt: Date.now(),
+              registrosNuevos: entregados !== null && entregados !== undefined ? Number(entregados) : a.registrosNuevos,
+              metaSolicitada: pedidos !== null && pedidos !== undefined ? Number(pedidos) : a.metaSolicitada,
+              completionMessage: finalMessage,
+              errorMessage: null,
+              cancelledMessage: null,
+            }
+          }
+          return a
+        })
+        return matched ? updated : prev
+      })
     },
-    [userId],
+    [userId, updateUser],
   )
 
   const failActivity = useCallback(
@@ -380,7 +433,7 @@ export function ActivityProvider({ children }) {
       setActivities((prev) => {
         let matched = false
         const updated = prev.map((a) => {
-          if ((id && a.id === id) || (!id && a.status === 'running')) {
+          if ((id && a.id === id) || a.status === 'running') {
             matched = true
             return {
               ...a,
@@ -417,9 +470,9 @@ export function ActivityProvider({ children }) {
 
   /**
    * Cancela manualmente una búsqueda en curso (Exploratoria o Específica):
-   * - Aborta la petición HTTP activa si existe.
-   * - Llama a POST /webhook/cancelar con { id_cliente } y espera { ok: true } para marcar `estado_busqueda = 'cancelado'` en Postgres.
-   * - Limpia el estado local y de sesión, detiene el seguimiento activo, refresca datos/créditos y muestra aviso claro.
+   * 1. Limpia el estado en pantalla de INMEDIATO (aborta petición, apaga barra 50%, oculta banner y borra localStorage).
+   * 2. Llama a POST /webhook/cancelar con { id_cliente } para marcar `estado_busqueda = 'cancelado'` en Postgres.
+   * 3. Refresca datos y créditos desde /webhook/mis-datos.
    */
   const cancelActiveSearch = useCallback(
     async ({ type = null, message = SEARCH_CANCELLED_MSG } = {}) => {
@@ -428,20 +481,18 @@ export function ActivityProvider({ children }) {
       const activeType = type || persisted?.type || 'exploratoria'
       const cleanMsg = message || SEARCH_CANCELLED_MSG
 
-      // 1. Abortar petición activa en curso y llamar al webhook POST /webhook/cancelar esperando { ok: true }
+      // 1. Limpiar el estado en pantalla de INMEDIATO antes de esperar la red
       suppressedProcessingRef.current = '__any_stale__'
+      recentCompleteAtRef.current = Date.now()
+      writePersistedSearch(userId, null)
+      updateUser?.({ estado_busqueda: 'cancelado', ejecucion_activa_id: null })
+      setNotificationDismissed(false)
+
       try {
         abortHandlerRef.current?.()
       } catch {
         // ignorar
       }
-
-      const apiRes = userId ? await searchApi.cancelar(userId).catch(() => ({ ok: false })) : { ok: true }
-
-      // 2. Limpiar respaldo local, actualizar estado_busqueda del usuario a 'cancelado' y limpiar estado activo en pantalla
-      writePersistedSearch(userId, null)
-      updateUser?.({ estado_busqueda: 'cancelado' })
-      setNotificationDismissed(false)
 
       setProcessingState((prev) => ({
         ...prev,
@@ -489,6 +540,9 @@ export function ActivityProvider({ children }) {
         ]
       })
 
+      // 2. Persistir cancelación real en Postgres vía POST /webhook/cancelar esperando { ok: true }
+      const apiRes = userId ? await searchApi.cancelar(userId).catch(() => ({ ok: false })) : { ok: true }
+
       // 3. Refrescar datos y créditos desde /webhook/mis-datos
       if (refreshHandlerRef.current) {
         await Promise.resolve(refreshHandlerRef.current()).catch(() => null)
@@ -520,12 +574,11 @@ export function ActivityProvider({ children }) {
   )
 
   /**
-   * Sincroniza `estado_busqueda` y `estado_registro` (tanto en ejecución normal como tras recargar con F5):
-   * - Si `estado_busqueda === 'error'`, limpia respaldo local, apaga la carga y muestra alerta de error.
-   * - Si `estado_busqueda === 'cancelado'`, limpia respaldo local, apaga la carga y muestra aviso de cancelación.
-   * - Si `estado_busqueda` comienza con `procesando` o hay filas en `no_completado_aun` (y no está suprimido),
-   *   mantiene visible el indicador de carga y reanuda el sondeo periódico para Exploratoria o Específica.
-   * - Al pasar a `completado:...` y sin filas pendientes, limpia respaldo local, apaga carga y muestra el resultado.
+   * Sincroniza `estado_busqueda`, `ejecucion_activa_id` y `estado_registro` (tanto en ejecución normal como tras F5):
+   * - Si `estado_busqueda` empieza con `completado` / `completed` (ej. `completado:0:10`, `completado:10:10`),
+   *   libera INMEDIATAMENTE la carga y cierra cualquier búsqueda activa (aunque `entregados` sea 0 o queden filas viejas).
+   * - Si `ejecucion_activa_id` es `null` (y ya no está en `procesando`), detiene la barra del 50%, oculta el banner y finaliza.
+   * - Si `estado_busqueda === 'error'` o `'cancelado'`, detiene la carga y muestra el estado correspondiente.
    */
   const syncResultCounts = useCallback(
     ({
@@ -533,33 +586,51 @@ export function ActivityProvider({ children }) {
       especificaCount = 0,
       saldoCreditos = null,
       estadoBusqueda = null,
+      ejecucionActivaId = null,
+      hasEjecucionActivaField = false,
       hasIncompleteRecords = false,
     }) => {
       const currentNow = Date.now()
       const estadoStr = String(estadoBusqueda || '').trim().toLowerCase()
       const isErrorStatus = estadoStr === 'error' || estadoStr.startsWith('error:')
       const isCancelledStatus = estadoStr === 'cancelado' || estadoStr === 'cancelada' || estadoStr === 'cancelled'
+      const isCompletedEstado = estadoStr.startsWith('completado') || estadoStr.startsWith('completed')
       const metaMatch = estadoStr.match(/^procesando:(?:[a-z_]+:)?(\d+)/)
       const parsedMeta = metaMatch ? Number(metaMatch[1]) : null
-      const rawIsProcessing = !isErrorStatus && !isCancelledStatus && estadoStr.startsWith('procesando')
-      const rawIncomplete = !isErrorStatus && !isCancelledStatus && Boolean(hasIncompleteRecords)
+      const hasActiveExecutionId = Boolean(ejecucionActivaId)
+      const executionClearedInDb = Boolean(hasEjecucionActivaField) && !hasActiveExecutionId
 
-      // Si acabamos de fallar o cancelar, no reactivar el spinner con un `procesando:...` obsoleto
+      const rawIsProcessing =
+        !isErrorStatus && !isCancelledStatus && !isCompletedEstado && (estadoStr.startsWith('procesando') || hasActiveExecutionId)
+      // Solo considerar filas `no_completado_aun` si prospekta_usuarios NO marcó ya completado/cancelado/error ni liberó ejecucion_activa_id
+      const rawIncomplete =
+        !isErrorStatus &&
+        !isCancelledStatus &&
+        !isCompletedEstado &&
+        !executionClearedInDb &&
+        Boolean(hasIncompleteRecords)
+
+      // Si acabamos de completar, fallar o cancelar, no reactivar el spinner con un `procesando:...` rezagado
       const suppressed = suppressedProcessingRef.current
+      const withinRecentCompleteGuard =
+        recentCompleteAtRef.current > 0 && currentNow - recentCompleteAtRef.current < RECENT_COMPLETION_GUARD_MS
       const isSuppressedStale =
-        Boolean(suppressed) &&
         (rawIsProcessing || rawIncomplete) &&
-        (suppressed === '__any_stale__' || suppressed === estadoStr)
+        ((Boolean(suppressed) &&
+          (suppressed === '__any_stale__' || suppressed === estadoStr || (suppressed === '__completed_just_now__' && withinRecentCompleteGuard))) ||
+          withinRecentCompleteGuard)
 
       const isProcessingStatus = rawIsProcessing && !isSuppressedStale
       const incompleteRowsActive = rawIncomplete && !isSuppressedStale
       const keepActiveGreen = isProcessingStatus || incompleteRowsActive
 
-      if (!rawIsProcessing && !rawIncomplete && (estadoStr.startsWith('completado') || isCancelledStatus)) {
-        suppressedProcessingRef.current = null
+      if (!rawIsProcessing && !rawIncomplete && (isCompletedEstado || isCancelledStatus || executionClearedInDb)) {
+        if (suppressedProcessingRef.current !== '__completed_just_now__' || !withinRecentCompleteGuard) {
+          suppressedProcessingRef.current = null
+        }
       }
 
-      const completionInfo =
+      const parsedCompletion =
         !keepActiveGreen && !isErrorStatus && !isCancelledStatus && !isSuppressedStale
           ? parseCompletionStatus(estadoStr)
           : null
@@ -570,13 +641,6 @@ export function ActivityProvider({ children }) {
         setNotificationDismissed(false)
       }
 
-      if (isErrorStatus || isCancelledStatus || completionInfo?.isCompleted) {
-        writePersistedSearch(userId, null)
-        if (prevRunningRef.current) {
-          setNotificationDismissed(false)
-        }
-      }
-
       const numericSaldo =
         saldoCreditos !== null && saldoCreditos !== undefined && Number.isFinite(Number(saldoCreditos))
           ? Number(saldoCreditos)
@@ -584,6 +648,202 @@ export function ActivityProvider({ children }) {
 
       const persisted = readPersistedSearch(userId)
       const inferredType = inferTypeFromEstado(estadoStr, persisted?.type || 'exploratoria')
+
+      // Evaluar si alguna actividad local recién iniciada aún está en margen pre-start con el estado viejo previo
+      const isSameAsPreStartEstado =
+        Boolean(lastEstadoBeforeStartRef.current) && estadoStr === lastEstadoBeforeStartRef.current
+
+      // Evaluar de forma síncrona si alguna búsqueda activa acaba de finalizar en BD (evita batching diferido en React 18+)
+      const currentRunningList = (activitiesRef.current || []).filter((a) => a.status === 'running')
+      let finishedByPollPayload = null
+      if (!keepActiveGreen && !isErrorStatus && !isCancelledStatus && currentRunningList.length > 0) {
+        const activeTarget = currentRunningList[0]
+        const count = activeTarget.type === 'exploratoria' ? exploratoriaCount : especificaCount
+        const elapsed = currentNow - activeTarget.startedAt
+        const rawNuevos = Math.max(0, count - activeTarget.baselineCount)
+        const nextMeta = parsedMeta ?? activeTarget.metaSolicitada ?? null
+        const nextSeenBackendActive = Boolean(
+          activeTarget.seenBackendActive || isProcessingStatus || hasActiveExecutionId,
+        )
+        const pastPreStartGrace =
+          nextSeenBackendActive ||
+          elapsed >= PRE_START_GRACE_MS ||
+          String(activeTarget.id || '').endsWith('-sync') ||
+          !isSameAsPreStartEstado
+        const creditsChanged =
+          numericSaldo !== null &&
+          activeTarget.baselineCredits !== null &&
+          activeTarget.baselineCredits !== undefined &&
+          Number(numericSaldo) !== Number(activeTarget.baselineCredits)
+        const dbSaysCompleted = Boolean(parsedCompletion?.isCompleted) && pastPreStartGrace
+        const dbClearedExecution =
+          executionClearedInDb &&
+          !isProcessingStatus &&
+          (nextSeenBackendActive || elapsed >= PRE_START_GRACE_MS || String(activeTarget.id || '').endsWith('-sync'))
+
+        if (dbSaysCompleted || dbClearedExecution || creditsChanged || elapsed >= MAX_POLL_DURATION_MS) {
+          const entregadosFinal =
+            parsedCompletion?.entregados !== null && parsedCompletion?.entregados !== undefined
+              ? parsedCompletion.entregados
+              : rawNuevos
+          const pedidosFinal = parsedCompletion?.pedidos ?? nextMeta
+          const finalMessage =
+            parsedCompletion?.message || buildCompletionMessage({ entregados: entregadosFinal, pedidos: pedidosFinal })
+          finishedByPollPayload = {
+            type: activeTarget.type,
+            entregados: entregadosFinal,
+            pedidos: pedidosFinal,
+            message: finalMessage,
+          }
+        }
+      }
+
+      setActivities((prev) => {
+        let changed = false
+        let hasAnyRunning = false
+
+        const next = prev.map((a) => {
+          if (a.status === 'running') {
+            hasAnyRunning = true
+          }
+          if (a.status !== 'running') return a
+
+          if (isErrorStatus) {
+            changed = true
+            writePersistedSearch(userId, null)
+            return {
+              ...a,
+              status: 'error',
+              finishedAt: currentNow,
+              errorMessage: SEARCH_ERROR_ALERT_MSG,
+            }
+          }
+
+          if (isCancelledStatus) {
+            changed = true
+            writePersistedSearch(userId, null)
+            return {
+              ...a,
+              status: 'cancelled',
+              finishedAt: currentNow,
+              cancelledMessage: SEARCH_CANCELLED_MSG,
+            }
+          }
+
+          const count = a.type === 'exploratoria' ? exploratoriaCount : especificaCount
+          const elapsed = currentNow - a.startedAt
+          const rawNuevos = Math.max(0, count - a.baselineCount)
+          const nextMeta = parsedMeta ?? a.metaSolicitada ?? null
+          const registrosNuevos =
+            keepActiveGreen && nextMeta && nextMeta > 0 ? Math.min(rawNuevos, nextMeta) : rawNuevos
+
+          const nextSeenBackendActive = Boolean(a.seenBackendActive || isProcessingStatus || hasActiveExecutionId)
+          const pastPreStartGrace =
+            nextSeenBackendActive ||
+            elapsed >= PRE_START_GRACE_MS ||
+            String(a.id || '').endsWith('-sync') ||
+            !isSameAsPreStartEstado
+
+          const creditsChanged =
+            numericSaldo !== null &&
+            a.baselineCredits !== null &&
+            a.baselineCredits !== undefined &&
+            Number(numericSaldo) !== Number(a.baselineCredits)
+
+          const dbSaysCompleted = Boolean(parsedCompletion?.isCompleted) && pastPreStartGrace
+          const dbClearedExecution =
+            executionClearedInDb &&
+            !isProcessingStatus &&
+            (nextSeenBackendActive || elapsed >= PRE_START_GRACE_MS || String(a.id || '').endsWith('-sync'))
+
+          if (!keepActiveGreen && (dbSaysCompleted || dbClearedExecution || creditsChanged || elapsed >= MAX_POLL_DURATION_MS)) {
+            changed = true
+            writePersistedSearch(userId, null)
+            const entregadosFinal =
+              parsedCompletion?.entregados !== null && parsedCompletion?.entregados !== undefined
+                ? parsedCompletion.entregados
+                : rawNuevos
+            const pedidosFinal = parsedCompletion?.pedidos ?? nextMeta
+            const finalMessage =
+              parsedCompletion?.message || buildCompletionMessage({ entregados: entregadosFinal, pedidos: pedidosFinal })
+
+            return {
+              ...a,
+              seenBackendActive: nextSeenBackendActive,
+              registrosNuevos: entregadosFinal,
+              metaSolicitada: pedidosFinal,
+              completionMessage: finalMessage,
+              status: 'completed',
+              finishedAt: currentNow,
+            }
+          }
+
+          if (
+            registrosNuevos !== a.registrosNuevos ||
+            nextMeta !== a.metaSolicitada ||
+            nextSeenBackendActive !== Boolean(a.seenBackendActive)
+          ) {
+            changed = true
+            const updatedAct = {
+              ...a,
+              seenBackendActive: nextSeenBackendActive,
+              registrosNuevos,
+              metaSolicitada: nextMeta,
+            }
+            writePersistedSearch(userId, updatedAct)
+            return updatedAct
+          }
+
+          return a
+        })
+
+        // Si el backend reporta procesando: o ejecucion_activa_id activa (ej. tras F5) y no había actividad en curso, la creamos
+        if (keepActiveGreen && !hasAnyRunning) {
+          changed = true
+          const id = `${inferredType}-${currentNow}-sync`
+          const syncedActivity = {
+            id,
+            type: inferredType,
+            status: 'running',
+            startedAt: persisted?.startedAt || currentNow,
+            finishedAt: null,
+            seenBackendActive: true,
+            baselineCount: inferredType === 'especifica' ? especificaCount : exploratoriaCount,
+            baselineIds: persisted?.baselineIds || [],
+            baselineCredits: numericSaldo,
+            registrosNuevos: 0,
+            metaSolicitada: parsedMeta ?? persisted?.metaSolicitada ?? null,
+            completionMessage: null,
+            errorMessage: null,
+            cancelledMessage: null,
+            estadoBusqueda: estadoStr || null,
+          }
+          writePersistedSearch(userId, syncedActivity)
+          return [syncedActivity, ...next.slice(0, 7)]
+        }
+
+        return changed ? next : prev
+      })
+
+      const effectiveDbCompletion =
+        parsedCompletion ||
+        (finishedByPollPayload
+          ? {
+              isCompleted: true,
+              entregados: finishedByPollPayload.entregados,
+              pedidos: finishedByPollPayload.pedidos,
+              message: finishedByPollPayload.message,
+            }
+          : null)
+
+      if (isErrorStatus || isCancelledStatus || effectiveDbCompletion?.isCompleted || executionClearedInDb) {
+        if (!keepActiveGreen && (!isSameAsPreStartEstado || !persisted || Boolean(finishedByPollPayload))) {
+          writePersistedSearch(userId, null)
+        }
+        if (prevRunningRef.current && (isErrorStatus || isCancelledStatus || effectiveDbCompletion?.isCompleted)) {
+          setNotificationDismissed(false)
+        }
+      }
 
       setProcessingState((prev) => {
         if (isSuppressedStale) {
@@ -614,20 +874,28 @@ export function ActivityProvider({ children }) {
           }
         }
 
-        // Si había un respaldo local de ejecución en curso y el backend aún no marcó error/completado/cancelado, mantener carga durante el respaldo si fue reciente
-        if (!estadoStr && !isErrorStatus && !isCancelledStatus && !completionInfo && persisted) {
+        // Si había una búsqueda recién iniciada (< PRE_START_GRACE_MS) y todavía no ha sido marcada como completada por poll, mantener la carga brevemente
+        if (
+          !isErrorStatus &&
+          !isCancelledStatus &&
+          !finishedByPollPayload &&
+          persisted &&
+          currentNow - Number(persisted.startedAt || 0) < PRE_START_GRACE_MS &&
+          (!estadoStr || isSameAsPreStartEstado)
+        ) {
           return prev
         }
 
-        const effectiveCompletion = completionInfo ?? (isErrorStatus || isCancelledStatus ? null : prev.completionInfo)
-        const effectiveError = isErrorStatus ? errorMsg : completionInfo || isCancelledStatus ? null : prev.errorMessage
+        const effectiveCompletion =
+          effectiveDbCompletion ?? (isErrorStatus || isCancelledStatus ? null : prev.completionInfo)
+        const effectiveError = isErrorStatus ? errorMsg : effectiveDbCompletion || isCancelledStatus ? null : prev.errorMessage
         const shouldShowCancelledNotice =
           prev.isProcessing || Boolean(prev.cancelledMessage) || prevRunningRef.current || Boolean(persisted)
         const effectiveCancelled = isCancelledStatus
           ? shouldShowCancelledNotice
             ? cancelledMsg
             : null
-          : completionInfo || isErrorStatus
+          : effectiveDbCompletion || isErrorStatus
             ? null
             : prev.cancelledMessage
         const prevMsg = prev.completionInfo?.message ?? null
@@ -657,106 +925,13 @@ export function ActivityProvider({ children }) {
         }
       })
 
-      setActivities((prev) => {
-        let changed = false
-        let hasAnyRunning = false
-
-        const next = prev.map((a) => {
-          if (a.status === 'running') {
-            hasAnyRunning = true
-          }
-          if (a.status !== 'running') return a
-
-          if (isErrorStatus) {
-            changed = true
-            return {
-              ...a,
-              status: 'error',
-              finishedAt: currentNow,
-              errorMessage: SEARCH_ERROR_ALERT_MSG,
-            }
-          }
-
-          if (isCancelledStatus) {
-            changed = true
-            return {
-              ...a,
-              status: 'cancelled',
-              finishedAt: currentNow,
-              cancelledMessage: SEARCH_CANCELLED_MSG,
-            }
-          }
-
-          const count = a.type === 'exploratoria' ? exploratoriaCount : especificaCount
-          const elapsed = currentNow - a.startedAt
-          const rawNuevos = Math.max(0, count - a.baselineCount)
-          const nextMeta = parsedMeta ?? a.metaSolicitada ?? null
-          const registrosNuevos =
-            keepActiveGreen && nextMeta && nextMeta > 0 ? Math.min(rawNuevos, nextMeta) : rawNuevos
-
-          const creditsChanged =
-            numericSaldo !== null &&
-            a.baselineCredits !== null &&
-            a.baselineCredits !== undefined &&
-            Number(numericSaldo) !== Number(a.baselineCredits)
-          const serverCompleted = Boolean(completionInfo?.isCompleted)
-
-          // Solo cerramos la actividad cuando ya NO esté en procesando: ni queden filas en no_completado_aun
-          if (!keepActiveGreen && (serverCompleted || creditsChanged || elapsed >= MAX_POLL_DURATION_MS)) {
-            changed = true
-            writePersistedSearch(userId, null)
-            const entregadosFinal = completionInfo?.entregados ?? rawNuevos
-            const pedidosFinal = completionInfo?.pedidos ?? nextMeta
-            return {
-              ...a,
-              registrosNuevos: entregadosFinal,
-              metaSolicitada: pedidosFinal,
-              completionMessage: completionInfo?.message || buildCompletionMessage({ entregados: entregadosFinal, pedidos: pedidosFinal }),
-              status: 'completed',
-              finishedAt: currentNow,
-            }
-          }
-
-          if (registrosNuevos !== a.registrosNuevos || nextMeta !== a.metaSolicitada) {
-            changed = true
-            const updatedAct = {
-              ...a,
-              registrosNuevos,
-              metaSolicitada: nextMeta,
-            }
-            writePersistedSearch(userId, updatedAct)
-            return updatedAct
-          }
-
-          return a
+      // Notifica inmediatamente a SearchWorkspace si la BD terminó la búsqueda mientras el webhook seguía abierto
+      if (finishedByPollPayload && externalFinishHandlerRef.current) {
+        const payloadToDeliver = finishedByPollPayload
+        queueMicrotask(() => {
+          externalFinishHandlerRef.current?.(payloadToDeliver)
         })
-
-        // Si el backend reporta procesando: o hay registros en no_completado_aun (ej. al recargar con F5) y no había actividad en curso, la creamos y persistimos automáticamente
-        if (keepActiveGreen && !hasAnyRunning) {
-          changed = true
-          const id = `${inferredType}-${currentNow}-sync`
-          const syncedActivity = {
-            id,
-            type: inferredType,
-            status: 'running',
-            startedAt: persisted?.startedAt || currentNow,
-            finishedAt: null,
-            baselineCount: inferredType === 'especifica' ? especificaCount : exploratoriaCount,
-            baselineIds: persisted?.baselineIds || [],
-            baselineCredits: numericSaldo,
-            registrosNuevos: 0,
-            metaSolicitada: parsedMeta ?? persisted?.metaSolicitada ?? null,
-            completionMessage: null,
-            errorMessage: null,
-            cancelledMessage: null,
-            estadoBusqueda: estadoStr || null,
-          }
-          writePersistedSearch(userId, syncedActivity)
-          return [syncedActivity, ...next.slice(0, 7)]
-        }
-
-        return changed ? next : prev
-      })
+      }
     },
     [userId],
   )
@@ -819,18 +994,19 @@ export function ActivityProvider({ children }) {
         if (refreshHandlerRef.current) {
           refreshHandlerRef.current()
         }
-      }, 1500)
+      }, 1000)
       return () => clearTimeout(timer)
     }
     return undefined
   }, [hasRunning])
 
-  // Auto-sincronización cada 15 segundos mientras exista una búsqueda activa o registros en no_completado_aun
+  // Verificación cada 3 segundos contra `prospekta_usuarios` mientras exista una búsqueda en curso
   useEffect(() => {
     if (!hasRunning) return undefined
     const poller = setInterval(() => {
-      if (refreshHandlerRef.current) {
-        refreshHandlerRef.current()
+      const pollFn = statusPollHandlerRef.current || refreshHandlerRef.current
+      if (pollFn) {
+        pollFn()
       }
       const current = Date.now()
       setActivities((prev) => {
@@ -879,7 +1055,9 @@ export function ActivityProvider({ children }) {
       openLiveResults,
       syncResultCounts,
       registerRefreshHandler,
+      registerStatusPollHandler,
       registerAbortHandler,
+      registerExternalFinishHandler,
       triggerRefresh,
     }),
     [
@@ -911,7 +1089,9 @@ export function ActivityProvider({ children }) {
       openLiveResults,
       syncResultCounts,
       registerRefreshHandler,
+      registerStatusPollHandler,
       registerAbortHandler,
+      registerExternalFinishHandler,
       triggerRefresh,
     ],
   )

@@ -47,12 +47,16 @@ export function useClientData() {
     resultados_lista: [],
     empresas_cliente: readCachedCompanies(idCliente),
     estado_busqueda: usuario?.estado_busqueda ?? null,
+    ejecucion_activa_id: usuario?.ejecucion_activa_id ?? null,
+    has_ejecucion_activa_field: false,
+    syncVersion: 0,
   }))
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [savingCompanies, setSavingCompanies] = useState(false)
   const [error, setError] = useState('')
   const mounted = useRef(true)
+  const statusPollInFlightRef = useRef(false)
 
   useEffect(() => {
     mounted.current = true
@@ -60,6 +64,40 @@ export function useClientData() {
       mounted.current = false
     }
   }, [])
+
+  const applyMisDatosResponse = useCallback(
+    (res, listedCompanies = null) => {
+      if (!res) return
+      setData((prev) => {
+        const nextEmpresas = Array.isArray(listedCompanies)
+          ? listedCompanies
+          : res?.empresas_cliente?.length
+            ? res.empresas_cliente
+            : prev.empresas_cliente
+        writeCachedCompanies(idCliente, nextEmpresas)
+        return {
+          historial_exploratorio: Array.isArray(res.historial_exploratorio) ? res.historial_exploratorio : prev.historial_exploratorio,
+          resultados_lista: Array.isArray(res.resultados_lista) ? res.resultados_lista : prev.resultados_lista,
+          empresas_cliente: nextEmpresas,
+          estado_busqueda: res.estado_busqueda ?? null,
+          ejecucion_activa_id: res.ejecucion_activa_id ?? null,
+          has_ejecucion_activa_field: Boolean(res.has_ejecucion_activa_field),
+          syncVersion: prev.syncVersion + 1,
+        }
+      })
+
+      const patch = {}
+      if (res.perfil?.nombre) patch.nombre = res.perfil.nombre
+      if (res.perfil?.empresa) patch.empresa = res.perfil.empresa
+      if (res.perfil?.email) patch.email = toClientEmailId(res.perfil.email)
+      if (res.perfil?.estado) patch.estado = res.perfil.estado
+      if (res.saldo_creditos !== null) patch.saldo_creditos = res.saldo_creditos
+      if (res.estado_busqueda !== undefined) patch.estado_busqueda = res.estado_busqueda
+      if (res.has_ejecucion_activa_field) patch.ejecucion_activa_id = res.ejecucion_activa_id
+      if (Object.keys(patch).length) updateUser(patch)
+    },
+    [idCliente, updateUser],
+  )
 
   /** Consulta únicamente GESTION_EMPRESAS_URL ({ accion: "listar", id_cliente }) y actualiza Mis Empresas Cargadas desde data.empresas. */
   const refreshCompaniesList = useCallback(async () => {
@@ -76,6 +114,25 @@ export function useClientData() {
       return null
     }
   }, [idCliente])
+
+  /**
+   * Consulta ligera cada 3s contra `prospekta_usuarios` (vía /webhook/mis-datos) para detectar al instante
+   * `estado_busqueda` (`completado:...`) o `ejecucion_activa_id === null`, actualizar créditos y tablas sin solapar peticiones.
+   */
+  const refreshStatus = useCallback(async () => {
+    if (!idCliente || statusPollInFlightRef.current) return null
+    statusPollInFlightRef.current = true
+    try {
+      const res = await clientApi.misDatos(idCliente)
+      if (!mounted.current) return null
+      applyMisDatosResponse(res)
+      return res
+    } catch {
+      return null
+    } finally {
+      statusPollInFlightRef.current = false
+    }
+  }, [idCliente, applyMisDatosResponse])
 
   /** Ejecuta en paralelo MIS_DATOS_URL y GESTION_EMPRESAS_URL (accion: "listar"). */
   const fetchData = useCallback(
@@ -100,30 +157,13 @@ export function useClientData() {
         const res = misDatosRes.status === 'fulfilled' ? misDatosRes.value : null
         const listedCompanies = empresasRes.status === 'fulfilled' ? empresasRes.value : null
 
-        setData((prev) => {
-          const nextEmpresas = Array.isArray(listedCompanies)
-            ? listedCompanies
-            : res?.empresas_cliente?.length
-              ? res.empresas_cliente
-              : prev.empresas_cliente
-          writeCachedCompanies(idCliente, nextEmpresas)
-          return {
-            historial_exploratorio: res ? (Array.isArray(res.historial_exploratorio) ? res.historial_exploratorio : []) : prev.historial_exploratorio,
-            resultados_lista: res ? (Array.isArray(res.resultados_lista) ? res.resultados_lista : []) : prev.resultados_lista,
-            empresas_cliente: nextEmpresas,
-            estado_busqueda: res ? (res.estado_busqueda ?? null) : prev.estado_busqueda,
-          }
-        })
-
         if (res) {
-          const patch = {}
-          if (res.perfil?.nombre) patch.nombre = res.perfil.nombre
-          if (res.perfil?.empresa) patch.empresa = res.perfil.empresa
-          if (res.perfil?.email) patch.email = toClientEmailId(res.perfil.email)
-          if (res.perfil?.estado) patch.estado = res.perfil.estado
-          if (res.saldo_creditos !== null) patch.saldo_creditos = res.saldo_creditos
-          if (res.estado_busqueda !== undefined) patch.estado_busqueda = res.estado_busqueda
-          if (Object.keys(patch).length) updateUser(patch)
+          applyMisDatosResponse(res, listedCompanies)
+        } else if (Array.isArray(listedCompanies)) {
+          setData((prev) => {
+            writeCachedCompanies(idCliente, listedCompanies)
+            return { ...prev, empresas_cliente: listedCompanies }
+          })
         }
         return res
       } catch (err) {
@@ -137,23 +177,26 @@ export function useClientData() {
         }
       }
     },
-    [idCliente, updateUser],
+    [idCliente, applyMisDatosResponse],
   )
+
+  const refresh = useCallback((opts) => fetchData({ silent: true, ...opts }), [fetchData])
+  const reload = useCallback(() => fetchData({ silent: false }), [fetchData])
 
   useEffect(() => {
     fetchData({ silent: false })
   }, [fetchData])
 
-  // Re-consulta inmediata al volver a la pestaña del navegador para mantener estado_busqueda y estado_registro al día
+  // Re-consulta inmediata al volver a la pestaña del navegador para mantener estado_busqueda y ejecucion_activa_id al día
   useEffect(() => {
     const onVisibilityChange = () => {
       if (document.visibilityState === 'visible' && mounted.current) {
-        fetchData({ silent: true })
+        refreshStatus()
       }
     }
     document.addEventListener('visibilitychange', onVisibilityChange)
     return () => document.removeEventListener('visibilitychange', onVisibilityChange)
-  }, [fetchData])
+  }, [refreshStatus])
 
   /** Remueve inmediatamente las filas ocultadas/eliminadas de la vista actual y sincroniza en segundo plano. */
   const removeRows = useCallback(
@@ -259,12 +302,16 @@ export function useClientData() {
     resultados_lista: data.resultados_lista,
     empresas_cliente: data.empresas_cliente,
     estado_busqueda: data.estado_busqueda,
+    ejecucion_activa_id: data.ejecucion_activa_id,
+    has_ejecucion_activa_field: data.has_ejecucion_activa_field,
+    syncVersion: data.syncVersion,
     loading,
     refreshing,
     savingCompanies,
     error,
-    refresh: (opts) => fetchData({ silent: true, ...opts }),
-    reload: () => fetchData({ silent: false }),
+    refresh,
+    refreshStatus,
+    reload,
     removeRows,
     markCompaniesProcessed,
     addCompanies,

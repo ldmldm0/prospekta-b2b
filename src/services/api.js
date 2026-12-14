@@ -250,6 +250,7 @@ export function normalizeUser(u = {}) {
     saldo_creditos: toNumber(u.saldo_creditos),
     estado: u.estado ?? 'activo',
     estado_busqueda: u.estado_busqueda ?? null,
+    ejecucion_activa_id: u.ejecucion_activa_id ?? null,
   }
 }
 
@@ -257,7 +258,7 @@ const hasValidId = (r) => r && typeof r === 'object' && r.id !== null && r.id !=
 
 /**
  * Respuesta de mis-datos →
- * { perfil, saldo_creditos, estado_busqueda, historial_exploratorio, resultados_lista, empresas_cliente }.
+ * { perfil, saldo_creditos, estado_busqueda, ejecucion_activa_id, has_ejecucion_activa_field, historial_exploratorio, resultados_lista, empresas_cliente }.
  */
 export function normalizeClientData(d = {}) {
   const perfil = d.usuario || d.perfil || d.cliente || {}
@@ -267,6 +268,26 @@ export function normalizeClientData(d = {}) {
     perfil.estado_busqueda ??
     d.prospekta_usuarios?.estado_busqueda ??
     null
+
+  const hasEjecucionActivaField =
+    Object.prototype.hasOwnProperty.call(d || {}, 'ejecucion_activa_id') ||
+    Object.prototype.hasOwnProperty.call(perfil || {}, 'ejecucion_activa_id') ||
+    Object.prototype.hasOwnProperty.call(d?.prospekta_usuarios || {}, 'ejecucion_activa_id')
+
+  const rawEjecucionActivaId =
+    d.ejecucion_activa_id !== undefined
+      ? d.ejecucion_activa_id
+      : perfil.ejecucion_activa_id !== undefined
+        ? perfil.ejecucion_activa_id
+        : d.prospekta_usuarios?.ejecucion_activa_id !== undefined
+          ? d.prospekta_usuarios.ejecucion_activa_id
+          : null
+
+  const ejecucionActivaId =
+    rawEjecucionActivaId === null || rawEjecucionActivaId === undefined || String(rawEjecucionActivaId).trim() === ''
+      ? null
+      : String(rawEjecucionActivaId).trim()
+
   const rawEmpresas = toArray(
     d.empresas ?? d.empresas_cliente ?? d.prospekta_empresas_cliente ?? d.mis_empresas ?? d.empresas_cargadas,
   )
@@ -274,6 +295,8 @@ export function normalizeClientData(d = {}) {
     perfil,
     saldo_creditos: saldo === undefined || saldo === null ? null : toNumber(saldo),
     estado_busqueda: estadoBusqueda,
+    ejecucion_activa_id: ejecucionActivaId,
+    has_ejecucion_activa_field: hasEjecucionActivaField,
     historial_exploratorio: toArray(d.historial_exploratorio).filter((r) => !isHidden(r)),
     resultados_lista: toArray(d.resultados_lista).filter((r) => !isHidden(r)),
     empresas_cliente: rawEmpresas.filter((r) => hasValidId(r) && !isHidden(r)).map((r, i) => normalizeCompanyRow(r, i)),
