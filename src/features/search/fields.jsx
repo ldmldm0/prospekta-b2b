@@ -4,6 +4,7 @@ import {
   AREA_GROUPS,
   AREAS,
   DEFAULT_MAX_PER_COMPANY,
+  LEVEL_GROUPS,
   LEVELS,
   MAX_PER_COMPANY,
   MAX_PROFILE_WORDS,
@@ -234,10 +235,11 @@ export function ContactsPerCompanyField({ id, value = DEFAULT_MAX_PER_COMPANY, o
 
 const ALL_AREA_VALUES = new Set(AREAS.map((a) => a.value))
 const EXTRA_AREA_VALUES = AREA_GROUPS.flatMap((g) => g.extra.map((a) => a.value))
+const EXTRA_LEVEL_VALUES = LEVEL_GROUPS.flatMap((g) => g.extra.map((l) => l.value))
 
 /**
  * Segmentación de cargos: 34 áreas funcionales agrupadas visualmente en 6 categorías claras
- * con botón colapsable "Ver más áreas" / "Ver menos áreas" + 12 niveles jerárquicos ordenados.
+ * + niveles jerárquicos individuales agrupados en 4 categorías claras, ambos con botón colapsable.
  * Límite libre de hasta 20 selecciones totales por búsqueda (áreas + niveles <= 20, ej. 5 y 15, 10 y 10).
  */
 export function SegmentationFields({
@@ -250,6 +252,7 @@ export function SegmentationFields({
 }) {
   const { t, lang } = usePreferences()
   const [showMoreAreas, setShowMoreAreas] = useState(false)
+  const [showMoreLevels, setShowMoreLevels] = useState(false)
   const [limitAttempted, setLimitAttempted] = useState(false)
 
   const cap = Number.isFinite(Number(maxSelections)) && Number(maxSelections) > 0 ? Number(maxSelections) : MAX_SEARCH_SELECTIONS
@@ -310,6 +313,11 @@ export function SegmentationFields({
     return EXTRA_AREA_VALUES.reduce((acc, val) => acc + (selectedSet.has(val) ? 1 : 0), 0)
   }, [areas])
 
+  const hiddenSelectedLevelsCount = useMemo(() => {
+    const selectedSet = new Set(niveles)
+    return EXTRA_LEVEL_VALUES.reduce((acc, val) => acc + (selectedSet.has(val) ? 1 : 0), 0)
+  }, [niveles])
+
   const moreAreasLabel = showMoreAreas
     ? t('search.showLessAreas')
     : hiddenSelectedAreasCount === 1
@@ -317,6 +325,14 @@ export function SegmentationFields({
       : hiddenSelectedAreasCount > 1
         ? t('search.showMoreAreasSelected', { n: EXTRA_AREA_VALUES.length, s: hiddenSelectedAreasCount })
         : t('search.showMoreAreas', { n: EXTRA_AREA_VALUES.length })
+
+  const moreLevelsLabel = showMoreLevels
+    ? t('search.showLessLevels')
+    : hiddenSelectedLevelsCount === 1
+      ? t('search.showMoreLevelsSelectedOne', { n: EXTRA_LEVEL_VALUES.length })
+      : hiddenSelectedLevelsCount > 1
+        ? t('search.showMoreLevelsSelected', { n: EXTRA_LEVEL_VALUES.length, s: hiddenSelectedLevelsCount })
+        : t('search.showMoreLevels', { n: EXTRA_LEVEL_VALUES.length })
 
   return (
     <div className="space-y-5">
@@ -464,16 +480,70 @@ export function SegmentationFields({
             {t('search.levels', { n: LEVELS.length })}
           </SectionLabel>
 
-          <ChipToggleGroup
-            idPrefix={`${idPrefix}-level`}
-            options={LEVELS}
-            value={niveles}
-            onChange={handleNivelesChange}
-            disableAdd={!canAddMore}
-            onBlockedAdd={() => setLimitAttempted(true)}
-            wrapLabel
-            className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2"
-          />
+          {/* Niveles jerárquicos separados de forma individual y agrupados en 4 categorías claras */}
+          <div className="space-y-3">
+            {LEVEL_GROUPS.map((group) => {
+              const visibleOptions = showMoreLevels ? [...group.primary, ...group.extra] : group.primary
+              const groupSelectedCount = [...group.primary, ...group.extra].reduce(
+                (acc, item) => acc + (niveles.includes(item.value) ? 1 : 0),
+                0,
+              )
+              const groupHiddenSelectedCount = !showMoreLevels
+                ? group.extra.reduce((acc, item) => acc + (niveles.includes(item.value) ? 1 : 0), 0)
+                : 0
+              return (
+                <div
+                  key={group.id}
+                  id={`${idPrefix}-level-group-${group.id}`}
+                  className="rounded-xl border border-line/80 bg-mist/35 p-3"
+                >
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-ink-soft">
+                      {group[lang] || group.es}
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      {groupHiddenSelectedCount > 0 && (
+                        <span className="rounded-full bg-electric-50 px-2 py-0.5 font-mono text-[10px] font-semibold text-electric">
+                          +{groupHiddenSelectedCount}
+                        </span>
+                      )}
+                      <span className="font-mono text-[10px] text-muted">
+                        {groupSelectedCount > 0 ? `${groupSelectedCount} / ` : ''}
+                        {visibleOptions.length}
+                      </span>
+                    </div>
+                  </div>
+                  <ChipToggleGroup
+                    idPrefix={`${idPrefix}-level-${group.id}`}
+                    options={visibleOptions}
+                    value={niveles}
+                    onChange={handleNivelesChange}
+                    disableAdd={!canAddMore}
+                    onBlockedAdd={() => setLimitAttempted(true)}
+                    wrapLabel
+                    className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2"
+                  />
+                </div>
+              )
+            })}
+          </div>
+
+          {EXTRA_LEVEL_VALUES.length > 0 && (
+            <button
+              type="button"
+              id={`${idPrefix}-toggle-more-levels`}
+              aria-expanded={showMoreLevels}
+              onClick={() => setShowMoreLevels((v) => !v)}
+              className={`mt-3 inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold transition cursor-pointer ${
+                !showMoreLevels && hiddenSelectedLevelsCount > 0
+                  ? 'border-electric/40 bg-electric-50 text-electric hover:bg-electric/15'
+                  : 'border-line bg-mist/60 text-muted hover:border-electric/40 hover:text-electric'
+              }`}
+            >
+              {showMoreLevels ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+              <span>{moreLevelsLabel}</span>
+            </button>
+          )}
         </div>
       </div>
     </div>

@@ -194,24 +194,80 @@ export const AREA_GROUPS = [
 ]
 
 /** Cantidad de niveles jerárquicos principales visibles por defecto antes del desplegable. */
-export const PRIMARY_LEVELS_COUNT = 6
+export const PRIMARY_LEVELS_COUNT = 9
 
-/** 12 niveles jerárquicos (6 principales + 6 adicionales desplegables). */
+/**
+ * Niveles jerárquicos separados de forma individual y ordenada (sin cargos combinados pegados).
+ */
 export const LEVELS = [
-  // 6 principales (visibles por defecto)
-  opt('Propietario / CEO', 'Owner / CEO'),
+  // Alta Dirección y Propiedad
+  opt('Propietario', 'Owner'),
+  opt('CEO', 'CEO'),
   opt('Vicepresidente', 'Vice President'),
-  opt('Gerente / Director', 'Manager / Director'),
-  opt('Jefe / Coordinador', 'Head / Coordinator'),
-  opt('Analista / Especialista', 'Analyst / Specialist'),
-  opt('Asistente / Auxiliar', 'Assistant'),
-  // 6 niveles adicionales (desplegables)
-  opt('Socio / Fundador / Junta Directiva', 'Partner / Founder / Board'),
-  opt('C-Level (CFO / CTO / COO / CMO / CIO)', 'C-Level (CFO / CTO / COO / CMO / CIO)'),
-  opt('Subgerente / Subdirector', 'Deputy Manager / Associate Director'),
-  opt('Superintendente / Jefe de Planta', 'Superintendent / Plant Manager'),
-  opt('Supervisor / Líder de Equipo / Encargado', 'Supervisor / Team Lead'),
-  opt('Consultor / Asesor / Auditor', 'Consultant / Advisor / Auditor'),
+  opt('Socio', 'Partner'),
+  opt('Fundador', 'Founder'),
+  opt('Junta Directiva', 'Board Member'),
+  opt('C-Level (CFO, CTO, COO, CMO, CIO)', 'C-Level (CFO, CTO, COO, CMO, CIO)'),
+  // Gerencia y Dirección
+  opt('Director', 'Director'),
+  opt('Gerente', 'Manager'),
+  opt('Subdirector', 'Associate Director'),
+  opt('Subgerente', 'Deputy Manager'),
+  // Jefaturas y Supervisión
+  opt('Jefe', 'Head'),
+  opt('Coordinador', 'Coordinator'),
+  opt('Superintendente', 'Superintendent'),
+  opt('Jefe de Planta', 'Plant Manager'),
+  opt('Supervisor', 'Supervisor'),
+  opt('Líder de Equipo', 'Team Lead'),
+  opt('Encargado', 'In-Charge / Lead'),
+  // Especialistas y Soporte
+  opt('Analista', 'Analyst'),
+  opt('Especialista', 'Specialist'),
+  opt('Consultor', 'Consultant'),
+  opt('Asesor', 'Advisor'),
+  opt('Auditor', 'Auditor'),
+  opt('Asistente', 'Assistant'),
+  opt('Auxiliar', 'Support / Clerk'),
+]
+
+const LEVEL_BY_VALUE = new Map(LEVELS.map((l) => [l.value, l]))
+const pickLevels = (values) => values.map((v) => LEVEL_BY_VALUE.get(v)).filter(Boolean)
+
+/**
+ * Agrupación visual en 4 categorías claras para los niveles jerárquicos individuales:
+ * ─ `primary`: niveles principales visibles por defecto.
+ * ─ `extra`: niveles adicionales mostrados al expandir "Ver más niveles".
+ */
+export const LEVEL_GROUPS = [
+  {
+    id: 'alta-direccion',
+    es: 'Alta Dirección y Propiedad',
+    en: 'Executive & Ownership',
+    primary: pickLevels(['Propietario', 'CEO', 'Vicepresidente']),
+    extra: pickLevels(['Socio', 'Fundador', 'Junta Directiva', 'C-Level (CFO, CTO, COO, CMO, CIO)']),
+  },
+  {
+    id: 'gerencia-direccion',
+    es: 'Gerencia y Dirección',
+    en: 'Management & Direction',
+    primary: pickLevels(['Director', 'Gerente']),
+    extra: pickLevels(['Subdirector', 'Subgerente']),
+  },
+  {
+    id: 'jefaturas-supervision',
+    es: 'Jefaturas y Supervisión',
+    en: 'Heads & Supervision',
+    primary: pickLevels(['Jefe', 'Coordinador']),
+    extra: pickLevels(['Superintendente', 'Jefe de Planta', 'Supervisor', 'Líder de Equipo', 'Encargado']),
+  },
+  {
+    id: 'especialistas-soporte',
+    es: 'Especialistas y Soporte',
+    en: 'Specialists & Support',
+    primary: pickLevels(['Analista', 'Especialista']),
+    extra: pickLevels(['Consultor', 'Asesor', 'Auditor', 'Asistente', 'Auxiliar']),
+  },
 ]
 
 export const QUANTITIES = [
@@ -287,7 +343,7 @@ export const createDefaultExploratoria = () => ({
   paises: ['Colombia', 'México'],
   tamanos: ['201 a 500 emp.', '501 a 1.000 emp.'],
   areas: ['Dirección general', 'Comercial / Ventas', 'Producción'],
-  niveles: ['Propietario / CEO', 'Gerente / Director'],
+  niveles: ['CEO', 'Director', 'Gerente'],
 })
 
 export const createDefaultEspecifica = () => ({
@@ -295,7 +351,7 @@ export const createDefaultEspecifica = () => ({
   paises: [ALL_COUNTRIES_VALUE],
   tamanos: [ALL_SIZES_VALUE],
   areas: ['Dirección general', 'Comercial / Ventas'],
-  niveles: ['Propietario / CEO', 'Gerente / Director'],
+  niveles: ['CEO', 'Director', 'Gerente'],
 })
 
 export const DEFAULT_EXPLORATORIA = createDefaultExploratoria()
