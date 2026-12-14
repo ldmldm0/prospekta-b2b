@@ -116,6 +116,83 @@ export const AREAS = [
   opt('Dirección Médica / Área Clínica', 'Medical Management / Clinical Area'),
 ]
 
+const AREA_BY_VALUE = new Map(AREAS.map((a) => [a.value, a]))
+const pickAreas = (values) => values.map((v) => AREA_BY_VALUE.get(v)).filter(Boolean)
+
+/**
+ * Agrupación visual en 6 categorías claras para las 34 áreas funcionales:
+ * ─ `primary`: las 14 áreas principales visibles por defecto.
+ * ─ `extra`: las 20 áreas adicionales mostradas al expandir "Ver más áreas".
+ */
+export const AREA_GROUPS = [
+  {
+    id: 'direccion-estrategia',
+    es: 'Dirección y Estrategia',
+    en: 'Management & Strategy',
+    primary: pickAreas(['Dirección general']),
+    extra: pickAreas([
+      'Estrategia / Expansión Corporativa',
+      'Proyectos / PMO',
+      'Sostenibilidad / ESG / Medio Ambiente',
+      'Dirección Médica / Área Clínica',
+    ]),
+  },
+  {
+    id: 'comercial-marketing',
+    es: 'Comercial y Marketing',
+    en: 'Sales & Marketing',
+    primary: pickAreas(['Comercial / Ventas', 'Marketing', 'Comunicaciones', 'Servicio al cliente']),
+    extra: pickAreas([
+      'Desarrollo de Negocios / Alianzas',
+      'E-commerce / Trade Marketing',
+      'Postventa / Customer Success',
+      'Relaciones Públicas / Asuntos Corporativos',
+    ]),
+  },
+  {
+    id: 'operaciones-cadena',
+    es: 'Operaciones y Cadena de Suministro',
+    en: 'Operations & Supply Chain',
+    primary: pickAreas(['Compras', 'Logística', 'Producción', 'Calidad', 'Ingeniería y Diseño']),
+    extra: pickAreas([
+      'Operaciones',
+      'Cadena de Suministro / Supply Chain',
+      'Mantenimiento / Planta',
+      'Comercio Exterior / Importaciones y Exportaciones',
+      'Seguridad y Salud en el Trabajo (SST / HSE)',
+    ]),
+  },
+  {
+    id: 'tecnologia-datos',
+    es: 'Tecnología y Datos',
+    en: 'Technology & Data',
+    primary: pickAreas(['Tecnología / TI']),
+    extra: pickAreas([
+      'Producto / Innovación / I+D',
+      'Datos / Analítica / BI',
+      'Ciberseguridad / Infraestructura',
+    ]),
+  },
+  {
+    id: 'finanzas-legal',
+    es: 'Finanzas y Legal',
+    en: 'Finance & Legal',
+    primary: pickAreas(['Finanzas', 'Jurídica']),
+    extra: pickAreas([
+      'Contabilidad / Auditoría / Impuestos',
+      'Tesorería / Crédito y Cartera',
+      'Cumplimiento / Asuntos Regulatorios (Compliance)',
+    ]),
+  },
+  {
+    id: 'personas-gestion',
+    es: 'Personas y Gestión',
+    en: 'People & Administration',
+    primary: pickAreas(['RRHH / Talento']),
+    extra: pickAreas(['Administración / Servicios Generales / Facilities']),
+  },
+]
+
 /** Cantidad de niveles jerárquicos principales visibles por defecto antes del desplegable. */
 export const PRIMARY_LEVELS_COUNT = 6
 

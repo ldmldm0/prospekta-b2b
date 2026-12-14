@@ -1,6 +1,7 @@
-import { useState } from 'react'
-import { Check, Info, Minus, Plus, Sparkles } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { Check, ChevronDown, ChevronUp, Info, Minus, Plus, Sparkles } from 'lucide-react'
 import {
+  AREA_GROUPS,
   AREAS,
   DEFAULT_MAX_PER_COMPANY,
   LEVELS,
@@ -232,9 +233,11 @@ export function ContactsPerCompanyField({ id, value = DEFAULT_MAX_PER_COMPANY, o
 }
 
 const ALL_AREA_VALUES = new Set(AREAS.map((a) => a.value))
+const EXTRA_AREA_VALUES = AREA_GROUPS.flatMap((g) => g.extra.map((a) => a.value))
 
 /**
- * Segmentación de cargos: 34 áreas funcionales individuales y ordenadas + 12 niveles jerárquicos ordenados.
+ * Segmentación de cargos: 34 áreas funcionales agrupadas visualmente en 6 categorías claras
+ * con botón colapsable "Ver más áreas" / "Ver menos áreas" + 12 niveles jerárquicos ordenados.
  * Límite libre de hasta 20 selecciones totales por búsqueda (áreas + niveles <= 20, ej. 5 y 15, 10 y 10).
  */
 export function SegmentationFields({
@@ -245,7 +248,8 @@ export function SegmentationFields({
   idPrefix,
   maxSelections = MAX_SEARCH_SELECTIONS,
 }) {
-  const { t } = usePreferences()
+  const { t, lang } = usePreferences()
+  const [showMoreAreas, setShowMoreAreas] = useState(false)
   const [limitAttempted, setLimitAttempted] = useState(false)
 
   const cap = Number.isFinite(Number(maxSelections)) && Number(maxSelections) > 0 ? Number(maxSelections) : MAX_SEARCH_SELECTIONS
@@ -300,6 +304,19 @@ export function SegmentationFields({
       onAreas(uniquePrioritized)
     }
   }
+
+  const hiddenSelectedAreasCount = useMemo(() => {
+    const selectedSet = new Set(areas)
+    return EXTRA_AREA_VALUES.reduce((acc, val) => acc + (selectedSet.has(val) ? 1 : 0), 0)
+  }, [areas])
+
+  const moreAreasLabel = showMoreAreas
+    ? t('search.showLessAreas')
+    : hiddenSelectedAreasCount === 1
+      ? t('search.showMoreAreasSelectedOne', { n: EXTRA_AREA_VALUES.length })
+      : hiddenSelectedAreasCount > 1
+        ? t('search.showMoreAreasSelected', { n: EXTRA_AREA_VALUES.length, s: hiddenSelectedAreasCount })
+        : t('search.showMoreAreas', { n: EXTRA_AREA_VALUES.length })
 
   return (
     <div className="space-y-5">
@@ -357,7 +374,7 @@ export function SegmentationFields({
           </SectionLabel>
 
           {/* Buscador y creación libre de áreas personalizadas (+ Agregar "[texto]") idéntico a Industria */}
-          <div className="mb-3">
+          <div className="mb-4">
             <TagSelect
               id={`${idPrefix}-areas-search`}
               options={AREAS}
@@ -370,16 +387,70 @@ export function SegmentationFields({
             />
           </div>
 
-          <ChipToggleGroup
-            idPrefix={`${idPrefix}-area`}
-            options={AREAS}
-            value={areas}
-            onChange={handleAreasChange}
-            disableAdd={!canAddMore}
-            onBlockedAdd={() => setLimitAttempted(true)}
-            wrapLabel
-            className="grid grid-cols-1 gap-2 sm:grid-cols-2"
-          />
+          {/* 34 áreas separadas y agrupadas visualmente en 6 categorías claras */}
+          <div className="space-y-3">
+            {AREA_GROUPS.map((group) => {
+              const visibleOptions = showMoreAreas ? [...group.primary, ...group.extra] : group.primary
+              const groupSelectedCount = [...group.primary, ...group.extra].reduce(
+                (acc, item) => acc + (areas.includes(item.value) ? 1 : 0),
+                0,
+              )
+              const groupHiddenSelectedCount = !showMoreAreas
+                ? group.extra.reduce((acc, item) => acc + (areas.includes(item.value) ? 1 : 0), 0)
+                : 0
+              return (
+                <div
+                  key={group.id}
+                  id={`${idPrefix}-area-group-${group.id}`}
+                  className="rounded-xl border border-line/80 bg-mist/35 p-3"
+                >
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-ink-soft">
+                      {group[lang] || group.es}
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      {groupHiddenSelectedCount > 0 && (
+                        <span className="rounded-full bg-electric-50 px-2 py-0.5 font-mono text-[10px] font-semibold text-electric">
+                          +{groupHiddenSelectedCount}
+                        </span>
+                      )}
+                      <span className="font-mono text-[10px] text-muted">
+                        {groupSelectedCount > 0 ? `${groupSelectedCount} / ` : ''}
+                        {visibleOptions.length}
+                      </span>
+                    </div>
+                  </div>
+                  <ChipToggleGroup
+                    idPrefix={`${idPrefix}-area-${group.id}`}
+                    options={visibleOptions}
+                    value={areas}
+                    onChange={handleAreasChange}
+                    disableAdd={!canAddMore}
+                    onBlockedAdd={() => setLimitAttempted(true)}
+                    wrapLabel
+                    className="grid grid-cols-1 gap-2 sm:grid-cols-2"
+                  />
+                </div>
+              )
+            })}
+          </div>
+
+          {EXTRA_AREA_VALUES.length > 0 && (
+            <button
+              type="button"
+              id={`${idPrefix}-toggle-more-areas`}
+              aria-expanded={showMoreAreas}
+              onClick={() => setShowMoreAreas((v) => !v)}
+              className={`mt-3 inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold transition cursor-pointer ${
+                !showMoreAreas && hiddenSelectedAreasCount > 0
+                  ? 'border-electric/40 bg-electric-50 text-electric hover:bg-electric/15'
+                  : 'border-line bg-mist/60 text-muted hover:border-electric/40 hover:text-electric'
+              }`}
+            >
+              {showMoreAreas ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+              <span>{moreAreasLabel}</span>
+            </button>
+          )}
         </div>
 
         <div className="border-t border-line pt-7 lg:col-span-5 lg:border-t-0 lg:border-l lg:border-line lg:pl-8 lg:pt-0">
