@@ -30,11 +30,12 @@ export default function ExecutionProgress({
   const nuevos = hasLiveMeta ? Math.min(rawNuevos, meta) : rawNuevos
   const pct = hasLiveMeta && !done ? Math.min(99, Math.round((nuevos / meta) * 100)) : Math.round(((safeStep + 1) / steps.length) * 100)
 
-  const liveCountBadge = hasLiveMeta
-    ? `${nuevos} de ${meta} encontrados`
-    : nuevos > 0
-      ? `${nuevos} encontrados`
-      : null
+  const liveCountBadge =
+    nuevos > 0
+      ? `${nuevos} ${nuevos === 1 ? 'prospecto encontrado' : 'prospectos encontrados'}...`
+      : hasLiveMeta
+        ? `0 de ${meta} prospectos encontrados...`
+        : null
 
   const finalDoneText = completionMessage || liveActivity?.completionMessage || 'Búsqueda finalizada'
 

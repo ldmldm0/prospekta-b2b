@@ -6,6 +6,7 @@ import { useAuth } from '../../context/AuthContext'
 import { usePreferences } from '../../context/PreferencesContext'
 import { useToast } from '../../components/ui/Toast'
 import StatCard from '../../components/ui/StatCard'
+import { getLatestExecutionInfo } from '../../utils/executionTracker'
 import { getRowId } from '../../utils/tableColumns'
 import ExploratoriaForm from './ExploratoriaForm'
 import EspecificaForm from './EspecificaForm'
@@ -167,8 +168,8 @@ export default function SearchWorkspace({
     })
   }, [registerAbortHandler])
 
-  // Si la consulta cada 3s a prospekta_usuarios detecta completado:* o ejecucion_activa_id === null,
-  // libera de inmediato el estado local, detiene la barra del 50% y muestra el aviso final.
+  // Si el polling cada 15s a /webhook/mis-datos detecta completado:* o ejecucion_activa_id === null,
+  // libera de inmediato el estado local, lleva la barra al 100% y muestra el aviso final.
   useEffect(() => {
     if (!registerExternalFinishHandler) return undefined
     return registerExternalFinishHandler(({ type, message, entregados }) => {
@@ -215,8 +216,9 @@ export default function SearchWorkspace({
   }
 
   /**
-   * Flujo unificado de finalización: detiene carga, muestra mensaje claro (contactos encontrados o
-   * sin coincidencias válidas), actualiza resultados y saldo de créditos.
+   * Flujo unificado de finalización: detiene carga, lleva la barra al 100%, calcula el conteo real
+   * (revisando `completado:X:Y`, `res.entregados` y los registros de la `id_ejecucion` más reciente),
+   * actualiza resultados y saldo de créditos.
    */
   const finalizeSearchSuccess = ({
     searchMode,
@@ -225,6 +227,7 @@ export default function SearchWorkspace({
     freshData,
     baselineIds,
     baselineCount,
+    baselineLatestExecId = null,
     requestedMeta,
     companiesSent = [],
     setStepFn,
@@ -235,15 +238,25 @@ export default function SearchWorkspace({
       searchMode === 'exploratoria' ? freshData?.historial_exploratorio : freshData?.resultados_lista
     const newlyAddedCount = countNewResultRows(freshList, baselineIds, baselineCount)
     const resCount = extractResponseFoundCount(res)
+    const preferredExecId = res?.id_ejecucion || res?.ejecucion_id || freshData?.ejecucion_activa_id || null
+    const latestExecInfo = getLatestExecutionInfo(freshList, { preferredExecId })
+    const latestExecNewCount =
+      latestExecInfo.latestExecId &&
+      (latestExecInfo.latestExecId !== (baselineLatestExecId || null) ||
+        (Boolean(preferredExecId) && latestExecInfo.latestExecId === String(preferredExecId).trim()))
+        ? latestExecInfo.latestExecCount
+        : 0
 
-    const entregados =
-      parsedCompletion?.entregados !== null && parsedCompletion?.entregados !== undefined
-        ? parsedCompletion.entregados
-        : resCount !== null
-          ? resCount
-          : newlyAddedCount
+    const candidateCounts = [
+      parsedCompletion?.entregados,
+      resCount,
+      latestExecNewCount > 0 ? latestExecNewCount : null,
+      newlyAddedCount > 0 ? newlyAddedCount : null,
+    ].filter((v) => v !== null && v !== undefined && Number.isFinite(Number(v)))
+
+    const entregados = candidateCounts.length > 0 ? Math.max(...candidateCounts.map(Number)) : 0
     const pedidos = parsedCompletion?.pedidos ?? requestedMeta ?? null
-    const completionMsg = parsedCompletion?.message || buildCompletionMessage({ entregados, pedidos })
+    const completionMsg = buildCompletionMessage({ entregados, pedidos })
 
     if (searchMode === 'especifica' && companiesSent.length > 0) {
       markCompaniesProcessed?.(companiesSent)
@@ -329,6 +342,7 @@ export default function SearchWorkspace({
       .map((r) => getRowId(r))
       .filter((id) => id !== null && id !== undefined)
       .map(String)
+    const baselineLatestExecId = getLatestExecutionInfo(baselineList).latestExecId
 
     const requestedNum = isExploratory ? Number(exploratoria?.cantidad) : null
     const requestedMeta =
@@ -339,11 +353,13 @@ export default function SearchWorkspace({
     const controller = new AbortController()
     abortControllerRef.current = controller
     externallyFinishedRef.current = false
+    let keepBackgroundPolling = false
 
     setRunning(true)
     const activityId = activity?.startActivity(searchMode, {
       baselineCount,
       baselineIds,
+      baselineLatestExecId,
       baselineCredits: usuario?.saldo_creditos,
       requestedMeta,
     })
@@ -371,30 +387,44 @@ export default function SearchWorkspace({
 
       const resStatus = String(res?.status ?? res?.estado ?? '').trim().toLowerCase()
       const resEstadoBusqueda = String(res?.estado_busqueda ?? '').trim().toLowerCase()
+      const resHasExplicitEntregados =
+        res?.entregados !== undefined && res?.entregados !== null && Number.isFinite(Number(res.entregados))
       const isDirectCompleted =
         res?.ok === true &&
         (resStatus === 'completed' ||
           resStatus === 'completado' ||
           resEstadoBusqueda.startsWith('completado') ||
-          resEstadoBusqueda.startsWith('completed'))
+          resEstadoBusqueda.startsWith('completed') ||
+          resHasExplicitEntregados)
 
-      // Si el webhook ya confirmó directamente {"ok": true, "status": "completed"} (incluso con entregados === 0),
-      // liberamos la carga local de inmediato y no bloqueamos más de 2.5s esperando el refresco de mis-datos.
+      // Apenas responde el webhook, consultamos /webhook/mis-datos para obtener estado_busqueda, créditos y la id_ejecucion más reciente
       const refreshPromise = refreshData().catch(() => null)
       const freshData = isDirectCompleted
-        ? await Promise.race([refreshPromise, new Promise((resolve) => setTimeout(() => resolve(null), 2500))])
+        ? await Promise.race([refreshPromise, new Promise((resolve) => setTimeout(() => resolve(null), 6000))])
         : await refreshPromise
       if (controller.signal.aborted || externallyFinishedRef.current) return
 
       const dbEstado = String(freshData?.estado_busqueda ?? res?.estado_busqueda ?? '')
         .trim()
         .toLowerCase()
+      const dbStillProcessing = dbEstado.startsWith('procesando') || Boolean(freshData?.ejecucion_activa_id)
+      const dbIsCompleted =
+        dbEstado.startsWith('completado') ||
+        dbEstado.startsWith('completed') ||
+        (Boolean(freshData?.has_ejecucion_activa_field) && !freshData?.ejecucion_activa_id && !dbEstado.startsWith('procesando'))
 
       if (dbEstado === 'cancelado' || dbEstado === 'cancelada' || dbEstado === 'cancelled') {
         return
       }
       if (!isDirectCompleted && (dbEstado === 'error' || dbEstado.startsWith('error:'))) {
         throw new Error(SEARCH_ERROR_ALERT_MSG)
+      }
+
+      // Si el webhook respondió de forma asíncrona pero Postgres aún está en `procesando` (o ejecucion_activa_id activo),
+      // mantenemos el polling cada 15s a /webhook/mis-datos para actualizar la tabla y el conteo en vivo hasta el cierre real.
+      if (!isDirectCompleted && dbStillProcessing && !dbIsCompleted) {
+        keepBackgroundPolling = true
+        return
       }
 
       setRunning(false)
@@ -405,6 +435,7 @@ export default function SearchWorkspace({
         freshData,
         baselineIds,
         baselineCount,
+        baselineLatestExecId,
         requestedMeta,
         companiesSent: companiesToSearch,
         setStepFn: setStep,
@@ -441,6 +472,7 @@ export default function SearchWorkspace({
           freshData,
           baselineIds,
           baselineCount,
+          baselineLatestExecId,
           requestedMeta,
           companiesSent: companiesToSearch,
           setStepFn: setStep,
@@ -458,7 +490,9 @@ export default function SearchWorkspace({
         abortControllerRef.current = null
       }
       setRunning(false)
-      setTimeout(() => setStep(null), 2600)
+      if (!keepBackgroundPolling) {
+        setTimeout(() => setStep(null), 2600)
+      }
     }
   }
 

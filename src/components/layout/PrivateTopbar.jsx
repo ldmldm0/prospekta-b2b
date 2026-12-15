@@ -176,15 +176,28 @@ export default function PrivateTopbar({ sections = [], active, onChange }) {
 
           {/* Indicador compacto en barra superior cuando hay búsqueda activa */}
           {activity?.hasRunning ? (
-            <button
-              type="button"
-              id="topbar-live-status"
-              onClick={() => setActivityOpen((v) => !v)}
-              className="hidden items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs font-semibold text-emerald-600 transition hover:bg-emerald-500/20 dark:text-emerald-300 md:inline-flex cursor-pointer"
-            >
-              <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-emerald-500" />
-              <span>Búsqueda en curso · Verificando prospectos...</span>
-            </button>
+            (() => {
+              const topActive =
+                activity?.activeActivities?.[0] || activity?.runningExploratoria || activity?.runningEspecifica
+              const rawTopNuevos = topActive?.registrosNuevos ?? 0
+              const topMeta = topActive?.metaSolicitada ?? activity?.reservationMeta ?? null
+              const topNuevos = topMeta > 0 ? Math.min(rawTopNuevos, topMeta) : rawTopNuevos
+              return (
+                <button
+                  type="button"
+                  id="topbar-live-status"
+                  onClick={() => setActivityOpen((v) => !v)}
+                  className="hidden items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs font-semibold text-emerald-600 transition hover:bg-emerald-500/20 dark:text-emerald-300 md:inline-flex cursor-pointer"
+                >
+                  <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-emerald-500" />
+                  <span>
+                    {topNuevos > 0
+                      ? `Búsqueda en curso · ${topNuevos} ${topNuevos === 1 ? 'prospecto encontrado' : 'prospectos encontrados'}...`
+                      : 'Búsqueda en curso · Verificando prospectos...'}
+                  </span>
+                </button>
+              )
+            })()
           ) : (
             (activity?.errorMessage || activity?.activities?.[0]?.status === 'error') && (
               <button
@@ -332,9 +345,9 @@ export default function PrivateTopbar({ sections = [], active, onChange }) {
                           {(meta > 0 || nuevos > 0) && (
                             <div className="mt-2 pl-4">
                               <p className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-300">
-                                {meta > 0
-                                  ? `${nuevos} de ${meta} encontrados · Procesando...`
-                                  : `${nuevos} encontrados · Procesando...`}
+                                {nuevos > 0
+                                  ? `${nuevos} ${nuevos === 1 ? 'prospecto encontrado' : 'prospectos encontrados'}...${meta > 0 ? ` (${nuevos} de ${meta})` : ''}`
+                                  : `0 de ${meta} prospectos encontrados...`}
                               </p>
                               {progressPct !== null && (
                                 <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-emerald-500/15">
@@ -553,7 +566,11 @@ export default function PrivateTopbar({ sections = [], active, onChange }) {
         const meta = activeItem?.metaSolicitada ?? activity?.reservationMeta ?? null
         const nuevos = meta > 0 ? Math.min(rawNuevos, meta) : rawNuevos
         const countTag =
-          meta > 0 ? `${nuevos} de ${meta} encontrados` : nuevos > 0 ? `${nuevos} encontrados` : null
+          nuevos > 0
+            ? `${nuevos} ${nuevos === 1 ? 'prospecto encontrado' : 'prospectos encontrados'}...`
+            : meta > 0
+              ? `0 de ${meta} prospectos encontrados...`
+              : null
 
         const hasSessionActivity = Boolean(activity?.activities?.length > 0)
         const hasError = !isRunning && Boolean(activity?.errorMessage)

@@ -8,6 +8,7 @@ import { useAuth } from '../../context/AuthContext'
 import { usePreferences } from '../../context/PreferencesContext'
 import { useClientData } from '../../hooks/useClientData'
 import { useRouter } from '../../router'
+import { getLatestExecutionInfo } from '../../utils/executionTracker'
 
 /** Vista privada /dashboard: solo accesible para clientes autenticados. */
 export default function DashboardPage() {
@@ -50,9 +51,18 @@ export default function DashboardPage() {
       (Array.isArray(historial_exploratorio) && historial_exploratorio.some(isRowIncomplete)) ||
       (Array.isArray(resultados_lista) && resultados_lista.some(isRowIncomplete))
 
+    const exploratoriaExecInfo = getLatestExecutionInfo(historial_exploratorio, {
+      preferredExecId: ejecucion_activa_id,
+    })
+    const especificaExecInfo = getLatestExecutionInfo(resultados_lista, {
+      preferredExecId: ejecucion_activa_id,
+    })
+
     syncResultCounts({
       exploratoriaCount: historial_exploratorio.length,
       especificaCount: resultados_lista.length,
+      exploratoriaExecInfo,
+      especificaExecInfo,
       saldoCreditos: usuario?.saldo_creditos,
       estadoBusqueda: estado_busqueda,
       ejecucionActivaId: ejecucion_activa_id,

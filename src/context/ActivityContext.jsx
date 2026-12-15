@@ -2,10 +2,12 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { useAuth } from './AuthContext'
 import { searchApi, toClientEmailId } from '../services/api'
 
+import { parseExecTimestamp } from '../utils/executionTracker'
+
 const ActivityContext = createContext(null)
 
 const MAX_POLL_DURATION_MS = 120 * 60 * 1000 // 120 minutos (2 horas)
-const POLL_INTERVAL_MS = 3 * 1000 // 3 segundos
+const POLL_INTERVAL_MS = 15 * 1000 // 15 segundos contra /webhook/mis-datos
 const RECENT_COMPLETION_GUARD_MS = 10 * 1000 // Evita que un poll rezagado con procesando:... reactive el 50%
 const PRE_START_GRACE_MS = 4500 // Margen breve inicial mientras n8n escribe procesando:... en Postgres
 const ACTIVE_SEARCH_STORAGE_PREFIX = 'prospekta.active_search.'
@@ -55,9 +57,41 @@ function inferTypeFromEstado(estadoStr = '', fallbackType = 'exploratoria') {
   return fallbackType === 'especifica' ? 'especifica' : 'exploratoria'
 }
 
+function resolveExecNewCount(activityItem, execInfo, ejecucionActivaId = null) {
+  const execId = execInfo?.latestExecId ? String(execInfo.latestExecId).trim() : ''
+  const execCount = Number(execInfo?.latestExecCount || 0)
+  if (!execId || !Number.isFinite(execCount) || execCount <= 0) return 0
+
+  const activeId = ejecucionActivaId ? String(ejecucionActivaId).trim() : ''
+  if (activeId && execId === activeId) {
+    return execCount
+  }
+
+  const baselineExecId = activityItem?.baselineLatestExecId
+    ? String(activityItem.baselineLatestExecId).trim()
+    : null
+
+  if (baselineExecId) {
+    return execId !== baselineExecId ? execCount : 0
+  }
+
+  // Si la búsqueda se inició con la tabla vacía o sin id_ejecucion previo, cualquier id_ejecucion nuevo cuenta
+  if (!String(activityItem?.id || '').endsWith('-sync')) {
+    return execCount
+  }
+
+  // Para actividades rehidratadas tras F5 sin baseline previa, solo contar si el timestamp de la ejecución es reciente
+  const execTs = parseExecTimestamp(execId)
+  const refStart = Number(activityItem?.startedAt || 0)
+  if (execTs > 0 && refStart > 0 && execTs >= refStart - 10 * 60 * 1000) {
+    return execCount
+  }
+  return 0
+}
+
 /**
  * Construye el mensaje claro de finalización para Exploratoria y Específica,
- * distinguiendo si se encontraron contactos válidos o si terminó sin coincidencias.
+ * distinguiendo si se encontraron contactos válidos (> 0) o si terminó sin coincidencias (0).
  */
 export function buildCompletionMessage({ entregados = null, pedidos = null } = {}) {
   const hasEntregados = entregados !== null && entregados !== undefined && Number.isFinite(Number(entregados))
@@ -69,10 +103,12 @@ export function buildCompletionMessage({ entregados = null, pedidos = null } = {
   if (found === 0) {
     return 'Búsqueda finalizada · No se encontraron coincidencias válidas con los filtros seleccionados (no se descontaron créditos).'
   }
+  const verb = found === 1 ? 'Se encontró' : 'Se encontraron'
+  const label = found === 1 ? 'prospecto verificado' : 'prospectos verificados'
   if (hasPedidos && found < Number(pedidos)) {
-    return `Búsqueda finalizada · Se encontraron ${found} de ${Number(pedidos)} contactos que cumplen con tus filtros (solo se descontaron ${found} créditos).`
+    return `Búsqueda finalizada · ${verb} ${found} ${label} (de ${Number(pedidos)} solicitados · solo se descontaron ${found} ${found === 1 ? 'crédito' : 'créditos'})`
   }
-  return `Búsqueda completada · ${found} ${found === 1 ? 'contacto verificado' : 'contactos verificados'}`
+  return `Búsqueda finalizada · ${verb} ${found} ${label}`
 }
 
 /**
@@ -123,7 +159,7 @@ export const SEARCH_CANCELLED_MSG =
 /**
  * Contexto global para rastrear ejecuciones en vivo (Búsqueda Exploratoria / Específica),
  * persistir búsquedas activas al recargar (F5) por usuario, permitir cancelación inmediata
- * y verificar `prospekta_usuarios` cada 3s mientras haya actividad en curso.
+ * y consultar `/webhook/mis-datos` cada 15s mientras haya actividad en curso.
  */
 export function ActivityProvider({ children }) {
   const { usuario, updateUser } = useAuth()
@@ -302,7 +338,16 @@ export function ActivityProvider({ children }) {
   }, [])
 
   const startActivity = useCallback(
-    (type, { baselineCount = 0, baselineCredits = null, baselineIds = [], requestedMeta = null } = {}) => {
+    (
+      type,
+      {
+        baselineCount = 0,
+        baselineCredits = null,
+        baselineIds = [],
+        baselineLatestExecId = null,
+        requestedMeta = null,
+      } = {},
+    ) => {
       const id = `${type}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
       const startedAt = Date.now()
       const numCredits =
@@ -329,6 +374,7 @@ export function ActivityProvider({ children }) {
         seenBackendActive: false,
         baselineCount,
         baselineIds: Array.isArray(baselineIds) ? baselineIds : [],
+        baselineLatestExecId: baselineLatestExecId ? String(baselineLatestExecId).trim() : null,
         baselineCredits: numCredits,
         registrosNuevos: 0,
         metaSolicitada: numMeta,
@@ -584,6 +630,8 @@ export function ActivityProvider({ children }) {
     ({
       exploratoriaCount = 0,
       especificaCount = 0,
+      exploratoriaExecInfo = null,
+      especificaExecInfo = null,
       saldoCreditos = null,
       estadoBusqueda = null,
       ejecucionActivaId = null,
@@ -659,8 +707,10 @@ export function ActivityProvider({ children }) {
       if (!keepActiveGreen && !isErrorStatus && !isCancelledStatus && currentRunningList.length > 0) {
         const activeTarget = currentRunningList[0]
         const count = activeTarget.type === 'exploratoria' ? exploratoriaCount : especificaCount
+        const execInfo = activeTarget.type === 'exploratoria' ? exploratoriaExecInfo : especificaExecInfo
         const elapsed = currentNow - activeTarget.startedAt
-        const rawNuevos = Math.max(0, count - activeTarget.baselineCount)
+        const diffNuevos = Math.max(0, count - activeTarget.baselineCount)
+        const execNewCount = resolveExecNewCount(activeTarget, execInfo, ejecucionActivaId)
         const nextMeta = parsedMeta ?? activeTarget.metaSolicitada ?? null
         const nextSeenBackendActive = Boolean(
           activeTarget.seenBackendActive || isProcessingStatus || hasActiveExecutionId,
@@ -682,13 +732,13 @@ export function ActivityProvider({ children }) {
           (nextSeenBackendActive || elapsed >= PRE_START_GRACE_MS || String(activeTarget.id || '').endsWith('-sync'))
 
         if (dbSaysCompleted || dbClearedExecution || creditsChanged || elapsed >= MAX_POLL_DURATION_MS) {
-          const entregadosFinal =
+          const parsedEntregados =
             parsedCompletion?.entregados !== null && parsedCompletion?.entregados !== undefined
-              ? parsedCompletion.entregados
-              : rawNuevos
+              ? Number(parsedCompletion.entregados)
+              : null
+          const entregadosFinal = Math.max(parsedEntregados ?? 0, execNewCount, diffNuevos)
           const pedidosFinal = parsedCompletion?.pedidos ?? nextMeta
-          const finalMessage =
-            parsedCompletion?.message || buildCompletionMessage({ entregados: entregadosFinal, pedidos: pedidosFinal })
+          const finalMessage = buildCompletionMessage({ entregados: entregadosFinal, pedidos: pedidosFinal })
           finishedByPollPayload = {
             type: activeTarget.type,
             entregados: entregadosFinal,
@@ -731,8 +781,11 @@ export function ActivityProvider({ children }) {
           }
 
           const count = a.type === 'exploratoria' ? exploratoriaCount : especificaCount
+          const execInfo = a.type === 'exploratoria' ? exploratoriaExecInfo : especificaExecInfo
           const elapsed = currentNow - a.startedAt
-          const rawNuevos = Math.max(0, count - a.baselineCount)
+          const diffNuevos = Math.max(0, count - a.baselineCount)
+          const execNewCount = resolveExecNewCount(a, execInfo, ejecucionActivaId)
+          const rawNuevos = Math.max(execNewCount, diffNuevos)
           const nextMeta = parsedMeta ?? a.metaSolicitada ?? null
           const registrosNuevos =
             keepActiveGreen && nextMeta && nextMeta > 0 ? Math.min(rawNuevos, nextMeta) : rawNuevos
@@ -759,13 +812,13 @@ export function ActivityProvider({ children }) {
           if (!keepActiveGreen && (dbSaysCompleted || dbClearedExecution || creditsChanged || elapsed >= MAX_POLL_DURATION_MS)) {
             changed = true
             writePersistedSearch(userId, null)
-            const entregadosFinal =
+            const parsedEntregados =
               parsedCompletion?.entregados !== null && parsedCompletion?.entregados !== undefined
-                ? parsedCompletion.entregados
-                : rawNuevos
+                ? Number(parsedCompletion.entregados)
+                : null
+            const entregadosFinal = Math.max(parsedEntregados ?? 0, execNewCount, diffNuevos)
             const pedidosFinal = parsedCompletion?.pedidos ?? nextMeta
-            const finalMessage =
-              parsedCompletion?.message || buildCompletionMessage({ entregados: entregadosFinal, pedidos: pedidosFinal })
+            const finalMessage = buildCompletionMessage({ entregados: entregadosFinal, pedidos: pedidosFinal })
 
             return {
               ...a,
@@ -801,6 +854,11 @@ export function ActivityProvider({ children }) {
         if (keepActiveGreen && !hasAnyRunning) {
           changed = true
           const id = `${inferredType}-${currentNow}-sync`
+          const inferredExecInfo = inferredType === 'especifica' ? especificaExecInfo : exploratoriaExecInfo
+          const matchesActiveExec =
+            Boolean(ejecucionActivaId) &&
+            Boolean(inferredExecInfo?.latestExecId) &&
+            String(inferredExecInfo.latestExecId).trim() === String(ejecucionActivaId).trim()
           const syncedActivity = {
             id,
             type: inferredType,
@@ -810,8 +868,11 @@ export function ActivityProvider({ children }) {
             seenBackendActive: true,
             baselineCount: inferredType === 'especifica' ? especificaCount : exploratoriaCount,
             baselineIds: persisted?.baselineIds || [],
+            baselineLatestExecId: matchesActiveExec
+              ? null
+              : persisted?.baselineLatestExecId || inferredExecInfo?.latestExecId || null,
             baselineCredits: numericSaldo,
-            registrosNuevos: 0,
+            registrosNuevos: matchesActiveExec ? Number(inferredExecInfo?.latestExecCount || 0) : 0,
             metaSolicitada: parsedMeta ?? persisted?.metaSolicitada ?? null,
             completionMessage: null,
             errorMessage: null,
@@ -825,16 +886,14 @@ export function ActivityProvider({ children }) {
         return changed ? next : prev
       })
 
-      const effectiveDbCompletion =
-        parsedCompletion ||
-        (finishedByPollPayload
-          ? {
-              isCompleted: true,
-              entregados: finishedByPollPayload.entregados,
-              pedidos: finishedByPollPayload.pedidos,
-              message: finishedByPollPayload.message,
-            }
-          : null)
+      const effectiveDbCompletion = finishedByPollPayload
+        ? {
+            isCompleted: true,
+            entregados: finishedByPollPayload.entregados,
+            pedidos: finishedByPollPayload.pedidos,
+            message: finishedByPollPayload.message,
+          }
+        : parsedCompletion
 
       if (isErrorStatus || isCancelledStatus || effectiveDbCompletion?.isCompleted || executionClearedInDb) {
         if (!keepActiveGreen && (!isSameAsPreStartEstado || !persisted || Boolean(finishedByPollPayload))) {
@@ -886,8 +945,21 @@ export function ActivityProvider({ children }) {
           return prev
         }
 
-        const effectiveCompletion =
+        let effectiveCompletion =
           effectiveDbCompletion ?? (isErrorStatus || isCancelledStatus ? null : prev.completionInfo)
+
+        // Si ya tenemos un conteo real > 0 de la finalización reciente, no degradarlo con un `completado` sin número o 0
+        if (
+          !isErrorStatus &&
+          !isCancelledStatus &&
+          effectiveCompletion?.isCompleted &&
+          prev.completionInfo?.isCompleted &&
+          Number(prev.completionInfo?.entregados ?? -1) > Number(effectiveCompletion?.entregados ?? -1) &&
+          withinRecentCompleteGuard
+        ) {
+          effectiveCompletion = prev.completionInfo
+        }
+
         const effectiveError = isErrorStatus ? errorMsg : effectiveDbCompletion || isCancelledStatus ? null : prev.errorMessage
         const shouldShowCancelledNotice =
           prev.isProcessing || Boolean(prev.cancelledMessage) || prevRunningRef.current || Boolean(persisted)
@@ -1000,7 +1072,7 @@ export function ActivityProvider({ children }) {
     return undefined
   }, [hasRunning])
 
-  // Verificación cada 3 segundos contra `prospekta_usuarios` mientras exista una búsqueda en curso
+  // Polling cada 15 segundos contra `/webhook/mis-datos` mientras exista una búsqueda en curso
   useEffect(() => {
     if (!hasRunning) return undefined
     const poller = setInterval(() => {

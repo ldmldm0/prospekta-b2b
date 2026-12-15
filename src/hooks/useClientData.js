@@ -116,8 +116,8 @@ export function useClientData() {
   }, [idCliente])
 
   /**
-   * Consulta ligera cada 3s contra `prospekta_usuarios` (vía /webhook/mis-datos) para detectar al instante
-   * `estado_busqueda` (`completado:...`) o `ejecucion_activa_id === null`, actualizar créditos y tablas sin solapar peticiones.
+   * Consulta cada 15s contra `/webhook/mis-datos` para actualizar la tabla en vivo,
+   * detectar `estado_busqueda` (`completado:X:Y`) o `ejecucion_activa_id === null` y sincronizar créditos sin solapar peticiones.
    */
   const refreshStatus = useCallback(async () => {
     if (!idCliente || statusPollInFlightRef.current) return null
